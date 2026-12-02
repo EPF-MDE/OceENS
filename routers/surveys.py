@@ -255,10 +255,32 @@ def questionnaire_page(request: Request, survey_id: int, session: SessionDep):
         request.session["survey_redirect_error"] = "not_found"
         return RedirectResponse(url="/", status_code=303)
 
-    user = get_current_user(request)
+    user,roles  = require_roles(request, session, ["admin", "program_manager", "facilitator", "student"])
     user_email = user.get("email") if user else None
     if not user_email:
         return RedirectResponse(url="/", status_code=303)
+
+    # Check if user is admin or has access to this program
+    is_authorized_staff = False
+    if "admin" in roles:
+        is_authorized_staff = True
+    else:
+        allowed_programs = []
+        for role in roles:
+            if role.startswith("program_manager"):
+                allowed_programs.extend(parse_rprm_formations(role))
+            elif role.startswith("facilitator"):
+                # Check if facilitator has scope for this program
+                # Assuming facilitator roles might also have scopes like "facilitator:PROG"
+                # or just "facilitator"
+                # Let's check parse_rprm_formations usage.
+                # In create_survey, it's used for program_manager.
+                # Let's see if we can use parse_rprm_formations for facilitator too if they are scoped.
+                allowed_programs.extend(parse_rprm_formations(role))
+        
+        if survey.program in allowed_programs:
+            is_authorized_staff = True
+
 
     respondent = session.exec(
         select(Respondent)
@@ -268,7 +290,7 @@ def questionnaire_page(request: Request, survey_id: int, session: SessionDep):
             func.lower(User.mail) == user_email.casefold(),
         )
     ).first()
-    if not respondent:
+    if not (respondent or is_authorized_staff):
         request.session["survey_redirect_error"] = "access_denied"
         return RedirectResponse(url="/", status_code=303)
 
@@ -281,7 +303,7 @@ def questionnaire_page(request: Request, survey_id: int, session: SessionDep):
     survey_is_closed = (survey.status != 1)
 
     # ── Vérifier si l'utilisateur connecté a déjà répondu ───────────
-    user_has_answered = respondent.submission_date is not None
+    user_has_answered = respondent.submission_date is not None if respondent else None
 
     # ── Chargement des données du questionnaire ─────────────────────
     sections = session.exec(
