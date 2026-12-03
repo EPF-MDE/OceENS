@@ -6,6 +6,14 @@
     padding: 0;
 }
 
+.row-actions-5b {
+    min-width: 172px;
+}
+
+.row-actions-2b {
+    min-width: 68px;
+}
+
 :root {
     --purple: #470a68;
     --purple-mid: #5c1a7a;

@@ -6,6 +6,14 @@
     padding: 0;
 }
 
+.row-actions-5b {
+    min-width: 172px;
+}
+
+.row-actions-2b {
+    min-width: 68px;
+}
+
 body {
     font-family: 'DM Sans', sans-serif;
     background: #F5F4F0;

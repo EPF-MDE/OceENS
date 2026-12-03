@@ -831,7 +831,7 @@ async def facilitator_dashboard(
         "allowed_programs":allowed_programs,
         "can_view_survey_students": True,
         "can_delete_survey": False,
-        "can_update_survey_status": False,
+        "can_update_survey_status": True,
         "can_duplicate_survey": False,
         "can_generate_summaries":True,
         "prompts":prompts,
