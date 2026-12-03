@@ -73,6 +73,11 @@ def _safe_filename(value: str) -> str:
     return value.strip("_")
 
 
+def _capitalize_answer(value: str) -> str:
+    """Met en majuscule la première lettre d'une réponse libre."""
+    return value[0].upper() + value[1:]
+
+
 def generate_csv_response(survey_obj) -> Response:
     """
     Convertit l'objet FullSurvey en CSV via Pandas et retourne une FastAPI Response.
@@ -85,6 +90,13 @@ def generate_csv_response(survey_obj) -> Response:
     for col in EXPORT_COLUMNS:
         if col not in df.columns:
             df[col] = None
+
+    # Les réponses libres commencent par une majuscule, comme les libellés des
+    # options : le tableur les trie et les filtre alors ensemble.
+    free_text = df["question_type"] == "Question_ouverte"
+    df.loc[free_text, "answer_value"] = df.loc[free_text, "answer_value"].map(
+        _capitalize_answer
+    )
 
     # Garantit un tri numérique correct pour les IDs
     for col in ["question_id", "option_id", "submission_id"]:
