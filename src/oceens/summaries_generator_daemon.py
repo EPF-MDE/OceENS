@@ -33,6 +33,7 @@ from sqlmodel import Session, select
 from oceens import production_signals
 from oceens.core.database import engine
 from oceens.models import Answer, LLMProvider, Prompt, Submission, Summary
+from oceens.services.llm_costs import find_price, load_price_table
 from oceens.services.llm_client import (
     LLMConfigError,
     ask_model,
@@ -66,6 +67,14 @@ DEFAULT_PROVIDER_NAME = "Ollama EPF"
 STATUS_MODEL_NOT_FOUND = 404
 STATUS_TIMEOUT = 504
 STATUS_CONFIG_ERROR = 500
+
+
+class MissingPriceError(LookupError):
+    """Le modèle du fournisseur par défaut n'a aucun tarif dans `llm_model_prices`.
+
+    Ses synthèses sont faites quand même : la page des coûts ne peut pas les
+    chiffrer.
+    """
 
 
 class ProviderError(Exception):
@@ -111,6 +120,21 @@ def get_provider(session, prompt_row):
     return session.exec(
         select(LLMProvider).where(LLMProvider.name == DEFAULT_PROVIDER_NAME)
     ).first()
+
+
+def check_default_price(session):
+    """Lève `MissingPriceError` si le modèle par défaut n'a pas de tarif."""
+    provider = session.exec(
+        select(LLMProvider).where(LLMProvider.name == DEFAULT_PROVIDER_NAME)
+    ).first()
+    if not provider:
+        return
+    prices = load_price_table(session)
+    if find_price(prices, provider.provider_id, provider.default_model) is None:
+        raise MissingPriceError(
+            f"Aucun tarif pour le modèle {provider.default_model} "
+            f"({provider.name}) : ses synthèses ne seront pas chiffrées."
+        )
 
 
 def finish_summary(
@@ -383,6 +407,14 @@ def run(signals):
 
     while True:
         with Session(engine) as session:
+            # Le tarif du modèle par défaut, relu à chaque tour : un tarif saisi
+            # en administration est pris en compte sans redémarrer le daemon.
+            try:
+                check_default_price(session)
+            except MissingPriceError as error:
+                logger.warning("%s", error)
+                signals.report(error)
+
             summary_row = session.exec(
                 select(Summary).where(Summary.http_status == 0)
             ).first()
