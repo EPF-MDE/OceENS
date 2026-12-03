@@ -245,156 +245,176 @@
     {% endif %}
   </div>
 
-  {% if can_view_survey_link | default(true) %}
-  <a class="survey-link"
-    onclick='openQRCodeModal(window.location.origin + "/api/surveys/{{ survey["survey_id"] }}", {{ survey["program_name"] | tojson }}, {{ (survey["school_year"] ~ " - " ~ survey["semester"]) | tojson }})'>
-    QRCode
-    <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-      <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-      <polyline points="15 3 21 3 21 9" />
-      <line x1="10" y1="14" x2="21" y2="3" />
-    </svg>
-  </a>
+  
+  {% if survey['is_draft'] %}
+      <a href="/dashboard/survey-create?duplicate_from={{ survey['survey_id'] }}" class="row-icon"
+          title="Terminer le brouillon" aria-label="Terminer le brouillon">
+        <img src="{{ url_for('static', path='img/draft.svg') }}" alt="Icone brouillon">
+      </a>
+      {% if can_delete_survey %}
+        <form method="post" action="/api/surveys/{{ survey['survey_id'] }}/delete" class="delete-survey-form"
+          onsubmit="return confirm('Supprimer définitivement ce brouillon ? Cette action est irréversible.');">
+          <button type="submit" class="row-icon row-icon-delete" title="Supprimer le brouillon"
+            aria-label="Supprimer le brouillon"> 🗑️</button>
+        </form>
+      {% endif %}
 
-  <a href="/api/surveys/{{ survey['survey_id'] }}" class="survey-link">
-    Lien questionnaire
-    <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-      <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-      <polyline points="15 3 21 3 21 9" />
-      <line x1="10" y1="14" x2="21" y2="3" />
-    </svg>
-  </a>
-  {% endif %}
+  {% else %}
 
-  <div class="sondage-stats">
-    <div class="sondage-stats-value">{% if survey['submissions_count'] != survey['answers_count'] %}<a
-        style="font-size:11px; vertical-align: top; cursor: default;"
-        title="Attention le nombre de répondants ({{survey['answers_count']}}) et de soumissions ({{survey['submissions_count']}}) ne collent pas !">⚠️</a>{%
-      endif %}{{ survey['submissions_count'] }} /
-      <span data-survey-respondents-count="{{ survey['survey_id'] }}">{{ survey['respondents_count'] }}</span>
-    </div>
-    <div class="sondage-stats-label">ont répondu / inscrits</div>
-    <div class="sondage-progress">
-      <div class="sondage-progress-value" data-survey-progress="{{ survey['survey_id'] }}"
-        data-submissions-count="{{ survey['submissions_count'] }}"
-        style="width: {% if survey['respondents_count'] > 0 %}{{ (survey['submissions_count'] / survey['respondents_count']) * 100 }}{% else %}0{% endif %}%;">
+    {% if can_view_survey_link | default(true) %}
+      <a class="survey-link"
+        onclick='openQRCodeModal(window.location.origin + "/api/surveys/{{ survey["survey_id"] }}", {{ survey["program_name"] | tojson }}, {{ (survey["school_year"] ~ " - " ~ survey["semester"]) | tojson }})'>
+        QRCode
+        <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+          <polyline points="15 3 21 3 21 9" />
+          <line x1="10" y1="14" x2="21" y2="3" />
+        </svg>
+      </a>
+
+      <a href="/api/surveys/{{ survey['survey_id'] }}" class="survey-link">
+        Lien questionnaire
+        <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+          <polyline points="15 3 21 3 21 9" />
+          <line x1="10" y1="14" x2="21" y2="3" />
+        </svg>
+      </a>
+    {% endif %}
+
+    <div class="sondage-stats">
+      <div class="sondage-stats-value">{% if survey['submissions_count'] != survey['answers_count'] %}<a
+          style="font-size:11px; vertical-align: top; cursor: default;"
+          title="Attention le nombre de répondants ({{survey['answers_count']}}) et de soumissions ({{survey['submissions_count']}}) ne collent pas !">⚠️</a>{%
+        endif %}{{ survey['submissions_count'] }} /
+        <span data-survey-respondents-count="{{ survey['survey_id'] }}">{{ survey['respondents_count'] }}</span>
       </div>
+      <div class="sondage-stats-label">ont répondu / inscrits</div>
+      <div class="sondage-progress">
+        <div class="sondage-progress-value" data-survey-progress="{{ survey['survey_id'] }}"
+          data-submissions-count="{{ survey['submissions_count'] }}"
+          style="width: {% if survey['respondents_count'] > 0 %}{{ (survey['submissions_count'] / survey['respondents_count']) * 100 }}{% else %}0{% endif %}%;">
+        </div>
+      </div>
+
     </div>
 
-  </div>
-
-  {% if can_update_survey_status or can_duplicate_survey %}
-  <div class="row-actions survey-primary-actions">
+    {% if can_update_survey_status or can_duplicate_survey %}
+      <div class="row-actions survey-primary-actions">
     {% if can_update_survey_status %}
     <form method="post" action="/api/surveys/{{ survey['survey_id'] }}/status" class="status-toggle-form">
-      {% if survey['is_closed'] %}
+          {% if survey['is_closed'] %}
 
-      <input type="hidden" name="status" value="1">
-      <button type="submit" class="row-icon" {% if survey['is_generating'] %} disabled
-        title="Vous ne pouvez pas réouvrir un sondage après avoir demandé la génération des résumés." {% else %}
-        title="Ouvrir le sondage" {% endif %}>
-        <img src="{{ url_for('static', path='img/locked_red.svg') }}" alt="Cadenas rouge fermé">
-      </button>
+          <input type="hidden" name="status" value="1">
+          <button type="submit" class="row-icon" {% if survey['is_generating'] %} disabled
+            title="Vous ne pouvez pas réouvrir un sondage après avoir demandé la génération des résumés." {% else %}
+            title="Ouvrir le sondage" {% endif %}>
+            <img src="{{ url_for('static', path='img/locked_red.svg') }}" alt="Cadenas rouge fermé">
+          </button>
 
-      {% else %}
-      <input type="hidden" name="status" value="0">
-      <button type="submit" class="row-icon" title="Fermer le sondage">
-        <img src="{{ url_for('static', path='img/unlocked_green.svg')}}" alt="Cadenas vert ouvert">
-      </button>
+          {% else %}
+          <input type="hidden" name="status" value="0">
+          <button type="submit" class="row-icon" title="Fermer le sondage">
+            <img src="{{ url_for('static', path='img/unlocked_green.svg')}}" alt="Cadenas vert ouvert">
+          </button>
+          {% endif %}
+        </form>
+    {% endif %}
+        {% if can_duplicate_survey %}
+        <a href="/dashboard/survey-create?duplicate_from={{ survey['survey_id'] }}" class="row-icon"
+          title="Dupliquer le sondage" aria-label="Dupliquer le sondage">
+          <svg width="15" height="15" fill="none" stroke="#555" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="8" y="8" width="12" height="12" rx="2"></rect>
+            <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"></path>
+          </svg>
+        </a>
+        {% endif %}
+      </div>
+    {% endif %}
+    <div class="row-actions">
+      {% if can_view_survey_students %}
+        <button type="button" class="row-icon" title="Afficher les étudiants associés"
+          aria-label="Afficher les étudiants associés au sondage"
+          onclick='openSurveyStudentsModal({{ survey["survey_id"] }}, {{ survey["program_name"] | tojson }}, {{ survey["school_year"] | tojson }}, {{ survey["semester"] | tojson }}, this)'>
+          <svg width="14" height="14" fill="none" stroke="#555" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+            <circle cx="9" cy="7" r="4" />
+            <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+            <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+          </svg>
+        </button>
       {% endif %}
-    </form>
-    {% endif %}
-    {% if can_duplicate_survey %}
-    <a href="/dashboard/survey-create?duplicate_from={{ survey['survey_id'] }}" class="row-icon"
-      title="Dupliquer le sondage" aria-label="Dupliquer le sondage">
-      <svg width="15" height="15" fill="none" stroke="#555" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
-        <rect x="8" y="8" width="12" height="12" rx="2"></rect>
-        <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"></path>
-      </svg>
-    </a>
-    {% endif %}
-  </div>
-  {% endif %}
-  <div class="row-actions">
-    {% if can_view_survey_students %}
-    <button type="button" class="row-icon" title="Afficher les étudiants associés"
-      aria-label="Afficher les étudiants associés au sondage"
-      onclick='openSurveyStudentsModal({{ survey["survey_id"] }}, {{ survey["program_name"] | tojson }}, {{ survey["school_year"] | tojson }}, {{ survey["semester"] | tojson }}, this)'>
-      <svg width="14" height="14" fill="none" stroke="#555" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-        <circle cx="9" cy="7" r="4" />
-        <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
-        <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-      </svg>
-    </button>
-    {% endif %}
 
-    {% if can_generate_summaries and survey['submissions_count'] > 0 %}
-    {% if survey['is_generating'] %}
-    {% set survey_summaries = summaries.get(survey['survey_id'], {}) %}
-    {% set summaries_count = survey_summaries.get('summaries_count', 0) %}
-    {% set summaries_done = survey_summaries.get('summaries_done', 0) %}
-    {% set summaries_error = survey_summaries.get('summaries_error', 0) %}
-    {% if summaries_count > 0 and summaries_count == summaries_done + summaries_error %}
-    <button class="row-icon row-icon-summaries row-icon-summaries-done"
-      title="Génération des résumés terminée : {{ summaries_done }}/{{ summaries_count }} ({{ summaries_error }} erreur(s))">🤖</button>
-    {% else %}
-    <button class="row-icon row-icon-summaries row-icon-summaries-processing" onclick="window.location.reload();"
-      title="Génération des résumés en cours : {{ summaries_done }}/{{ summaries_count }} ({{ summaries_error }} erreur(s))">🤖</button>
-    {% endif %}
-    <form method="post" action="/api/surveys/{{ survey['survey_id'] }}/destroy-summaries" class="destroy-summaries"
-      onsubmit="return confirm('Supprimer définitivement les résumés déjà générés ? Cette action est irréversible.');">
-      <button type="submit" class="row-icon row-icon-summaries row-icon-summaries-destroy"
-        title="Stopper la génération et supprimer les résumés">🤖</button>
-    </form>
-    {% else %}
+      {% if can_generate_summaries and survey['submissions_count'] > 0 %}
+        {% if survey['is_generating'] %}
+          {% set survey_summaries = summaries.get(survey['survey_id'], {}) %}
+          {% set summaries_count = survey_summaries.get('summaries_count', 0) %}
+          {% set summaries_done = survey_summaries.get('summaries_done', 0) %}
+          {% set summaries_error = survey_summaries.get('summaries_error', 0) %}
+          {% if summaries_count > 0 and summaries_count == summaries_done + summaries_error %}
+            <button class="row-icon row-icon-summaries row-icon-summaries-done"
+            title="Génération des résumés terminée : {{ summaries_done }}/{{ summaries_count }} ({{ summaries_error }} erreur(s))">🤖</button>
+          {% else %}
+            <button class="row-icon row-icon-summaries row-icon-summaries-processing" onclick="window.location.reload();"
+            title="Génération des résumés en cours : {{ summaries_done }}/{{ summaries_count }} ({{ summaries_error }} erreur(s))">🤖</button>
+          {% endif %}
+          <form method="post" action="/api/surveys/{{ survey['survey_id'] }}/destroy-summaries" class="destroy-summaries"
+            onsubmit="return confirm('Supprimer définitivement les résumés déjà générés ? Cette action est irréversible.');">
+            <button type="submit" class="row-icon row-icon-summaries row-icon-summaries-destroy"
+              title="Stopper la génération et supprimer les résumés">🤖</button>
+          </form>
+        {% else %}
 
-    <button class="row-icon row-icon-summaries" {% if survey['is_closed'] %} title="Genérer les résumés"
-      aria-label="Genérer les résumés" onclick="openPromptModal({{survey['survey_id']}})" {% else %}
-      title="La génération nécessite de fermer le sondage" aria-label="La génération nécessite de fermer le sondage"
-      disabled {% endif %}>🤖</button>
-    {% endif %}
-    {% endif %}
+          <button class="row-icon row-icon-summaries" {% if survey['is_closed'] %} title="Genérer les résumés"
+            aria-label="Genérer les résumés" onclick="openPromptModal({{survey['survey_id']}})" {% else %}
+            title="La génération nécessite de fermer le sondage" aria-label="La génération nécessite de fermer le sondage"
+            disabled {% endif %}>🤖</button>
+        {% endif %}
+      {% endif %}
 
-    {# Coût des synthèses de ce sondage. N'apparaît qu'une fois au moins une
-       synthèse générée : avant, il n'y a rien à facturer et le bouton
-       n'afficherait qu'un zéro trompeur. #}
-    {% if can_generate_summaries %}
-    {% set survey_done = summaries.get(survey['survey_id'], {}).get('summaries_done', 0) %}
-    {% if survey_done > 0 %}
-    <button type="button" class="row-icon row-icon-cost" title="Coût des synthèses de ce sondage"
-      aria-label="Coût des synthèses de ce sondage"
-      data-cost-survey="{{ survey['survey_id'] }}"
-      onclick="showSurveyCost({{ survey['survey_id'] }}, this)">💰</button>
-    {% endif %}
-    {% endif %}
+      {# Coût des synthèses de ce sondage. N'apparaît qu'une fois au moins une
+        synthèse générée : avant, il n'y a rien à facturer et le bouton
+        n'afficherait qu'un zéro trompeur. #}
+      {% if can_generate_summaries %}
+        {% set survey_done = summaries.get(survey['survey_id'], {}).get('summaries_done', 0) %}
+        {% if survey_done > 0 %}
+          <button type="button" class="row-icon row-icon-cost" title="Coût des synthèses de ce sondage"
+          aria-label="Coût des synthèses de ce sondage"
+          data-cost-survey="{{ survey['survey_id'] }}"
+          onclick="showSurveyCost({{ survey['survey_id'] }}, this)">💰</button>
+        {% endif %}
+      {% endif %}
 
-    {% if can_view_visualisation | default(true) %}
-    <a href="/api/surveys/{{ survey['survey_id'] }}/visualisation" class="row-icon" title="Visualisation"
-      onclick="return checkParticipation(event, this.href, {{ survey['answers_count'] }}, {{ survey['respondents_count'] }})">
-      <svg width="14" height="14" fill="none" stroke="#555" stroke-width="2" viewBox="0 0 24 24">
-        <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
-      </svg>
-    </a>
-    {% endif %}
-    {% if can_export_survey | default(true) %}
-    <a href="/api/surveys/{{ survey['survey_id'] }}/export" class="row-icon" title="Export CSV"
-      onclick="return checkParticipation(event, this.href, {{ survey['answers_count'] }}, {{ survey['respondents_count'] }})">
-      <svg width="14" height="14" fill="none" stroke="#555" stroke-width="2" viewBox="0 0 24 24">
-        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-        <polyline points="7 10 12 15 17 10"></polyline>
-        <line x1="12" y1="15" x2="12" y2="3"></line>
-      </svg>
-    </a>
-    {% endif %}
-    {% if can_delete_survey %}
-    <form method="post" action="/api/surveys/{{ survey['survey_id'] }}/delete" class="delete-survey-form"
-      onsubmit="return confirm('Supprimer définitivement ce sondage et toutes ses réponses ? Cette action est irréversible.');">
-      <button type="submit" class="row-icon row-icon-delete" title="Supprimer le sondage"
-        aria-label="Supprimer le sondage"> 🗑️</button>
-    </form>
-    {% endif %}
-  </div>
+      {% if can_view_visualisation | default(true) %}
+        <a href="/api/surveys/{{ survey['survey_id'] }}/visualisation" class="row-icon" title="Visualisation"
+          onclick="return checkParticipation(event, this.href, {{ survey['answers_count'] }}, {{ survey['respondents_count'] }})">
+          <svg width="14" height="14" fill="none" stroke="#555" stroke-width="2" viewBox="0 0 24 24">
+            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+          </svg>
+        </a>
+      {% endif %}
+      {% if can_export_survey | default(true) %}
+        <a href="/api/surveys/{{ survey['survey_id'] }}/export" class="row-icon" title="Export CSV"
+          onclick="return checkParticipation(event, this.href, {{ survey['answers_count'] }}, {{ survey['respondents_count'] }})">
+          <svg width="14" height="14" fill="none" stroke="#555" stroke-width="2" viewBox="0 0 24 24">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="7 10 12 15 17 10"></polyline>
+            <line x1="12" y1="15" x2="12" y2="3"></line>
+          </svg>
+        </a>
+      {% endif %}
+      {% if can_delete_survey %}
+        <form method="post" action="/api/surveys/{{ survey['survey_id'] }}/delete" class="delete-survey-form"
+          onsubmit="return confirm('Supprimer définitivement ce sondage et toutes ses réponses ? Cette action est irréversible.');">
+          <button type="submit" class="row-icon row-icon-delete" title="Supprimer le sondage"
+            aria-label="Supprimer le sondage"> 🗑️</button>
+        </form>
+      {% endif %}
+    </div>
+
+  {% endif %} {# fin du "is not draft" #}
+
+
 </div>
 
 {% else %}

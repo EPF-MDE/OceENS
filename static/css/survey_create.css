@@ -781,6 +781,37 @@ main {
     transform: none;
     box-shadow: none;
 }
+
+/* ── Bouton sauvegarder (brouillon)  ──────────────────────── */
+.btn-save-draft {
+    display: block;
+    width: 100%;
+    padding: 15px;
+    font-size: 1.15rem;
+    font-weight: 700;
+    background: linear-gradient(135deg, #470a6899, #5c1a7a99);
+    color: white;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    margin-top: 30px;
+    transition: all 0.25s;
+    letter-spacing: 0.3px;
+}
+
+.btn-save-draft:hover {
+    background: linear-gradient(135deg, #5c1a7a, #7b2fa0);
+    transform: translateY(-1px);
+    box-shadow: 0 4px 16px rgba(71, 10, 104, 0.35);
+}
+
+.btn-save-draft:disabled {
+    background: #c5d0db;
+    cursor: not-allowed;
+    transform: none;
+    box-shadow: none;
+}
+
 .duplicate-survey-notice {
     margin: 0 0 20px;
     padding: 12px 14px;
