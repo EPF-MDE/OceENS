@@ -605,6 +605,21 @@ def submit_reponses(
                 status_code=422,
             )
 
+    # 8. Les réponses aux questions facultatives sont enregistrées sans les
+    #    espaces qui les entourent.
+    optional_question_ids = session.exec(
+        select(Question.question_id)
+        .join(Section, Section.section_id == Question.section_id)
+        .where(
+            Section.template_id == survey.template_id,
+            Question.is_optional == True,
+        )
+    ).all()
+    answers_by_question = {rep.question_id: rep for rep in submission.answers}
+    for question_id in optional_question_ids:
+        optional_answer = answers_by_question[question_id]
+        optional_answer.value = optional_answer.value.strip()
+
     try:
         with session.begin_nested():
             # Création d'une soumission anonyme.
