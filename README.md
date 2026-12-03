@@ -285,7 +285,9 @@ variable the code reads, with its default.
 `.env.example` lists the three `POSTHOG_*` settings commented out and with no value. Their
 values go only in the host's settings of a deployed environment, never committed. With all
 three set, the application and the summaries daemon send their unhandled exceptions to
-PostHog Error tracking, and their logs to PostHog Logs. The daemon also sends each
+PostHog Error tracking, and their logs to PostHog Logs, including Uvicorn's access log
+(`uvicorn.access`): one line per request, so the requests of each route can be counted
+beside its errors. The daemon also sends each
 provider failure it catches, besides logging it and filing it in the summary. The
 application's exceptions are identified by the signed-in user's email. The daemon works
 for no signed-in user, and invents none: everything it sends carries its own name,

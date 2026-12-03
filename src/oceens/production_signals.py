@@ -34,10 +34,12 @@ from oceens.core.auth import get_current_user
 # Chemin OTLP de PostHog Logs, ajouté à POSTHOG_HOST.
 LOGS_PATH = "/i/v1/logs"
 
-# Les loggers qu'utilise le code d'OcéENS. Sous uvicorn, `uvicorn` ne propage
-# pas vers la racine (et `uvicorn.error` propage vers lui seul) : un handler
-# posé sur la racine ne les verrait jamais.
-SERVICE_LOGGERS = ("uvicorn", "uvicorn.error")
+# Les loggers qu'utilise le code d'OcéENS, plus `uvicorn.access`, qui écrit une
+# ligne par requête : de quoi compter les requêtes de chaque route. Sous
+# uvicorn, `uvicorn` et `uvicorn.access` ne propagent pas vers la racine (et
+# `uvicorn.error` propage vers `uvicorn` seul) : un handler posé sur la racine
+# ne les verrait jamais.
+SERVICE_LOGGERS = ("uvicorn", "uvicorn.error", "uvicorn.access")
 
 
 class ProductionSignals:
