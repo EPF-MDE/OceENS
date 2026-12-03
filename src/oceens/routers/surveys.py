@@ -1,10 +1,12 @@
 """Sondages : creation, lecture, modification, statut, suppression, export, visualisation."""
 
+import threading
 from typing import Dict, List, Optional
 from datetime import datetime
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
+from starlette.background import BackgroundTask
 from sqlmodel import Session, delete, func, select
 from oceens.core.auth import get_current_user
 from oceens.core.database import SessionDep
@@ -821,6 +823,14 @@ def export_sondage_csv(request: Request, survey_id: int, session: SessionDep):
     return resp
 
 
+def _refresh_statistics(survey_id: int) -> None:
+    """Recalcule les statistiques d'un sondage, hors de la requête."""
+    context = get_visualisation_context2(survey_id)
+    logger.info(
+        "Statistiques du sondage %s recalculées : %s", survey_id, context["stats"]
+    )
+
+
 @router.get("/surveys/{survey_id}/visualisation", response_class=HTMLResponse)
 def visualisation_page(request: Request, survey_id: int, session: SessionDep):
     """Affiche la page de visualisation des résultats d'un sondage."""
@@ -856,8 +866,16 @@ def visualisation_page(request: Request, survey_id: int, session: SessionDep):
     current_path = str(request.url)
     context["back_url"] = referer if referer and referer != current_path else "/"
 
+    # Les statistiques sont recalculées dans un thread, lancé une fois la page
+    # envoyée : l'utilisateur n'attend pas le calcul.
+    refresh = threading.Thread(
+        target=_refresh_statistics, args=(survey_id,), daemon=True
+    )
     return templates.TemplateResponse(
-        request=request, name="dashboard/visualisation.html", context=context
+        request=request,
+        name="dashboard/visualisation.html",
+        context=context,
+        background=BackgroundTask(refresh.start),
     )
 
 # └───────────────────────────────────────────────────────────────────┘
