@@ -43,6 +43,7 @@ class SurveyFullCreate(BaseModel):
     school_year: str
     ues: List[UECreate]
     students: List[str]
+    draft: int
 
 
 # ┌─ API : Création d'un survey (accès restreint Admin + RP-RM) ────┐
@@ -82,13 +83,21 @@ async def create_survey(
     equivalent_survey = session.exec(select(Survey).where(Survey.template_id==survey.template_id,
                     Survey.program==survey.program,
                     Survey.semester==survey.semester,
-                    Survey.school_year==survey.school_year)).first()
+                    Survey.school_year==survey.school_year
+                    )).first()
 
+    
     if equivalent_survey is not None:
-        return JSONResponse(
-            content={"error": "Un sondage existe déjà pour la même formation, même semestre, même année !"},
-            status_code=403,
-        )
+        if equivalent_survey.status==3: # A draft exists
+                draft_survey=equivalent_survey
+        else:
+            return JSONResponse(
+                content={"error": "Un sondage existe déjà pour la même formation, même semestre, même année !"},
+                status_code=403,
+            )
+    else:
+        draft_survey=None
+    
 
 
     # ── Transaction unique : Survey + Modules + Users + Respondent ──
@@ -106,9 +115,14 @@ async def create_survey(
                     program=survey.program,
                     semester=survey.semester,
                     school_year=survey.school_year,
-                    status=0,
+                    status=0 if survey.draft != 1 else 3, # Status 3 --> Draft (Status 2 = génération en cours a priori)
                 )
                 session.add(new_survey)
+                if draft_survey:
+                    session.delete(draft_survey)
+                    logger.info(
+                        "[SONDAGE+IMPORT] draft supprimé"
+                    )
                 session.flush()  # Pour obtenir survey_id généré
 
                 survey_id = new_survey.survey_id
@@ -197,6 +211,9 @@ async def create_survey(
                             )
                             session.add(new_repondre)
                             nb_repondre_inseres += 1
+
+                        
+
 
                     logger.info(
                         "[SONDAGE+IMPORT] Respondent : %d affectation(s) ajoutée(s).",

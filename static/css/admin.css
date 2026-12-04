@@ -6,6 +6,22 @@
     padding: 0;
 }
 
+@media (min-width: 600px) {
+
+.row-actions-6b {
+    min-width: 206px;
+}
+
+.row-actions-2b {
+    min-width: 68px;
+}
+
+}
+
+.is-draft {
+    color:var(--red)
+}
+
 :root {
     --purple: #470a68;
     --purple-mid: #5c1a7a;

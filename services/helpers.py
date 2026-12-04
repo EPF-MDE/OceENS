@@ -107,7 +107,7 @@ def build_survey_prefill(survey: Survey, modules: list[Module]) -> dict:
         "template_id": survey.template_id,
         "program": survey.program,
         "semester": survey.semester,
-        "school_year": survey.school_year,
+        "school_year": survey.school_year if (survey.status==3) else None, # School_year only if it's a draft
         "ues": list(ues_by_name.values()),
     }
 
