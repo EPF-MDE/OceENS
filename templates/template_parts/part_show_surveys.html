@@ -226,7 +226,7 @@
     <div class="sondage-row-name">
       {{ survey['program_name'] }} — {{ survey['semester'] }}
     </div>
-    <div class="sondage-row-meta">{{ survey['campus'] }} · {{ survey['school_year'] }}</div>
+    <div class="sondage-row-meta">{{ survey['campus'] }} · {{ survey['school_year'] }} {% if survey['is_draft'] %} · <span class="is-draft">Brouillon</span>{% endif %}</div>
 
     {% set survey_stats = stats_by_survey.get(survey['survey_id'], {}) %}
     {% if survey_stats %}
@@ -287,22 +287,38 @@
   </div>
 
   {% if survey['is_draft'] %}
-  <div class="row-actions survey-primary-actions  row-actions-2b">
+  <div class="row-actions survey-primary-actions  row-actions-2b status-toggle-form">
   {% if can_duplicate_survey %}
   
     <a href="/dashboard/survey-create?duplicate_from={{ survey['survey_id'] }}" class="row-icon"
       title="Terminer le brouillon" aria-label="Terminer le brouillon">
-      <img src="{{ url_for('static', path='img/draft.svg') }}" alt="Icone brouillon">
+      <svg stroke="#000" width="16pt" height="16pt" version="1.1" viewBox="0 0 1200 1200" xmlns="http://www.w3.org/2000/svg">
+ <path d="m656.4 684 40.801-48h-3.6016-399.6c-25.199 0-45.602 20.398-45.602 45.602 0 25.199 20.398 45.602 45.602 45.602h332.4c8.4023-14.402 19.203-30.004 30-43.203z"/>
+ <path d="m693.6 435.6h-399.6c-25.199 0-45.602 20.398-45.602 45.602 0 25.199 20.398 45.602 45.602 45.602h399.6c25.199 0 45.602-20.398 45.602-45.602-0.003906-24.004-20.402-45.602-45.602-45.602z"/>
+ <path d="m591.6 836.4h-297.6c-25.199 0-45.602 20.398-45.602 45.602 0 25.199 20.398 45.602 45.602 45.602h282c-2.3984-12-1.1992-24 2.3984-36z"/>
+ <path d="m865.2 942v63.602c0 25.199-20.398 45.602-45.602 45.602l-651.6-0.003906c-25.199 0-45.602-20.398-45.602-45.602v-691.2h744v123.6l92.398-109.2 0.003906-133.2c0-75.602-61.199-138-138-138h-652.8c-76.801-1.2031-138 61.199-138 138v810c0 75.602 61.199 138 138 138h651.6c76.801 0 138-62.398 138-138v-159.6l-45.602 54c-14.398 15.602-28.801 30-46.801 42z"/>
+ <path d="m688.8 939.6 99.602-43.199c19.199-8.3984 37.199-21.602 51.602-36l-133.2-112.8c-12 18-21.602 36-27.602 57.602l-25.199 104.4c-4.8047 20.398 15.598 38.398 34.797 30z"/>
+ <path d="m1149.6 410.4-49.199-42c-24-20.398-58.801-16.801-79.199 7.1992l-265.2 312 135.6 115.2 265.2-312c20.398-25.199 16.801-60-7.1992-80.402z"/>
+</svg>
+
     </a>
   {% else %}
-    <a  class="row-icon"
-      title="Ce sondage est encore un brouillon. Contactez le/la RPRM concerné·e." aria-label="Ce sondage est encore un brouillon. Contactez le/la RPRM concerné·e.">
-      <img src="{{ url_for('static', path='img/draft.svg') }}" alt="Icone brouillon">
+    <a  
+      title="Ce sondage est encore un brouillon. Contactez le/la RPRM concerné·e." aria-label="Ce sondage est encore un brouillon. Contactez le/la RPRM concerné·e." class="row-icon">
+      <svg width="16pt" height="16pt" version="1.1" viewBox="0 0 1200 1200" xmlns="http://www.w3.org/2000/svg">
+ <path d="m656.4 684 40.801-48h-3.6016-399.6c-25.199 0-45.602 20.398-45.602 45.602 0 25.199 20.398 45.602 45.602 45.602h332.4c8.4023-14.402 19.203-30.004 30-43.203z"/>
+ <path d="m693.6 435.6h-399.6c-25.199 0-45.602 20.398-45.602 45.602 0 25.199 20.398 45.602 45.602 45.602h399.6c25.199 0 45.602-20.398 45.602-45.602-0.003906-24.004-20.402-45.602-45.602-45.602z"/>
+ <path d="m591.6 836.4h-297.6c-25.199 0-45.602 20.398-45.602 45.602 0 25.199 20.398 45.602 45.602 45.602h282c-2.3984-12-1.1992-24 2.3984-36z"/>
+ <path d="m865.2 942v63.602c0 25.199-20.398 45.602-45.602 45.602l-651.6-0.003906c-25.199 0-45.602-20.398-45.602-45.602v-691.2h744v123.6l92.398-109.2 0.003906-133.2c0-75.602-61.199-138-138-138h-652.8c-76.801-1.2031-138 61.199-138 138v810c0 75.602 61.199 138 138 138h651.6c76.801 0 138-62.398 138-138v-159.6l-45.602 54c-14.398 15.602-28.801 30-46.801 42z"/>
+ <path d="m688.8 939.6 99.602-43.199c19.199-8.3984 37.199-21.602 51.602-36l-133.2-112.8c-12 18-21.602 36-27.602 57.602l-25.199 104.4c-4.8047 20.398 15.598 38.398 34.797 30z"/>
+ <path d="m1149.6 410.4-49.199-42c-24-20.398-58.801-16.801-79.199 7.1992l-265.2 312 135.6 115.2 265.2-312c20.398-25.199 16.801-60-7.1992-80.402z"/>
+</svg>
+
     </a>
   
   {% endif %}
   </div>
-  <div class="row-actions row-actions-5b">
+  <div class="row-actions row-actions-6b">
   {% if can_delete_survey %}  
     <form method="post" action="/api/surveys/{{ survey['survey_id'] }}/delete" class="delete-survey-form"
       onsubmit="return confirm('Supprimer définitivement ce brouillon ? Cette action est irréversible.');">
@@ -350,7 +366,7 @@
     {% endif %}
   </div>
   {% endif %}
-    <div class="row-actions  row-actions-5b">
+    <div class="row-actions  row-actions-6b">
       {% if can_view_survey_students %}
       <button type="button" class="row-icon" title="Afficher les étudiants associés"
         aria-label="Afficher les étudiants associés au sondage"

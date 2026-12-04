@@ -226,6 +226,7 @@ html[data-theme="dark"] .page-admin .tab.active {
 
 html[data-theme="dark"] .row-icon svg {
     stroke: var(--theme-text-soft);
+    fill: var(--theme-text-soft);
 }
 
 /* Survey form */

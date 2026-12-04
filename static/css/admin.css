@@ -6,12 +6,16 @@
     padding: 0;
 }
 
-.row-actions-5b {
-    min-width: 172px;
+.row-actions-6b {
+    min-width: 206px;
 }
 
 .row-actions-2b {
     min-width: 68px;
+}
+
+.is-draft {
+    color:var(--red)
 }
 
 :root {
