@@ -23,6 +23,13 @@
             element.style.display = element.style.display === type ? 'none' : type;
         }
 
+        function toggleAllSections(expand) {
+            const displayValue = expand ? 'block' : 'none';
+            document.querySelectorAll('.detailled-section').forEach(function (el) {
+                el.style.display = displayValue;
+            });
+        }
+
     </script>
     <style>
         .btn-show-verbatim {
@@ -70,6 +77,21 @@
 
         .verbatim-list li::marker {
             content: "";
+        }
+
+        .btn-expand-all {
+            display: inline-block;
+            padding: 6px 10px;
+            background: #f0f0f0;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            font-size: 0.85rem;
+            cursor: pointer;
+            margin-left: 8px;
+        }
+
+        .btn-expand-all:hover {
+            background: #e0e0e0;
         }
     </style>
 </head>

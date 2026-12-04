@@ -14,3 +14,4 @@ itsdangerous>=2.1.2      # Requis par Starlette dans app.py (pour SessionMiddlew
 pandas>=2.0.0            # Utilisé pour l'agrégation des données et l'export CSV
 requests-cache           # Utilisé pour mettre en cache les requêtes LLM
 markdown-it-py           # Utilisé pour transformer le markdown du LLM en HTML
+playwright>=1.40.0       # Requis pour l'export PDF (Playwright)
