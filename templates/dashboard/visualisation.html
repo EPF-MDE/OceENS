@@ -28,6 +28,10 @@
             document.querySelectorAll('.detailled-section').forEach(function (el) {
                 el.style.display = displayValue;
             });
+            const verbatimDisplay = expand ? 'grid' : 'none';
+            document.querySelectorAll('.verbatim-list').forEach(function (el) {
+                el.style.display = verbatimDisplay;
+            });
         }
 
     </script>
@@ -81,17 +85,22 @@
 
         .btn-expand-all {
             display: inline-block;
-            padding: 6px 10px;
-            background: #f0f0f0;
-            border: 1px solid #ccc;
+            align-items: center;
+            gap: 4px;
+            padding: 8px 8px;
+            background: white;
+            border: 1px dashed #ccc;
             border-radius: 4px;
+            color: #666;
             font-size: 0.85rem;
             cursor: pointer;
+            transition: all 0.2s;
             margin-left: 8px;
         }
 
         .btn-expand-all:hover {
-            background: #e0e0e0;
+            border-color: #470a68;
+            color: #470a68;
         }
     </style>
 </head>
@@ -121,14 +130,20 @@
         {% set ns_tf = namespace(names=[]) %}
         {% for sn in sections %}{% if sections[sn].section_type == "ME" %}{% for mod in sections[sn]["modules"] %}{% for tn in sections[sn]["modules"][mod]["teachers"] %}{% if tn not in ns_tf.names %}{% set ns_tf.names = ns_tf.names + [tn] %}{% endif %}{% endfor %}{% endfor %}{% endif %}{% endfor %}
         {% if ns_tf.names | length > 1 %}
-        <div class="teacher-filter-bar">
-            <label for="filter-teacher">Enseignant</label>
-            <select id="filter-teacher" onchange="filterByTeacher(this.value)">
-                <option value="">Tous</option>
-                {% for tn in ns_tf.names | sort %}
-                <option value="{{ tn }}">{{ tn }}</option>
-                {% endfor %}
-            </select>
+        <div class="teacher-filter-bar" style="display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 12px;">
+            <div>
+                <label for="filter-teacher">Enseignant</label>
+                <select id="filter-teacher" onchange="filterByTeacher(this.value)">
+                    <option value="">Tous</option>
+                    {% for tn in ns_tf.names | sort %}
+                    <option value="{{ tn }}">{{ tn }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div>
+                <button class="btn-expand-all" onclick="toggleAllSections(true)">Expand All</button>
+                <button class="btn-expand-all" onclick="toggleAllSections(false)">Collapse All</button>
+            </div>
         </div>
         {% endif %}
 
@@ -447,13 +462,23 @@
             });
         }
 
-        // Pré-sélection depuis le paramètre ?teacher= (lien venant de l'analytique)
+        // Pré-sélection depuis les paramètres URL
         document.addEventListener('DOMContentLoaded', function () {
-            var t = new URLSearchParams(window.location.search).get('teacher');
-            if (!t) return;
-            var select = document.getElementById('filter-teacher');
-            if (select) select.value = t;
-            filterByTeacher(t);
+            var params = new URLSearchParams(window.location.search);
+
+            // Paramètre ?teacher=
+            var t = params.get('teacher');
+            if (t) {
+                var select = document.getElementById('filter-teacher');
+                if (select) select.value = t;
+                filterByTeacher(t);
+            }
+
+            // Paramètre ?expanded=true
+            var expanded = params.get('expanded');
+            if (expanded === 'true') {
+                toggleAllSections(true);
+            }
         });
     </script>
 </body>
