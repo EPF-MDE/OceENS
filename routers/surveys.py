@@ -849,7 +849,7 @@ def export_sondage_csv(request: Request, survey_id: int, session: SessionDep):
 
 
 @router.get("/surveys/{survey_id}/export-pdf", response_class=HTMLResponse)
-async def export_sondage_pdf(request: Request, survey_id: int, session: SessionDep, background_tasks: BackgroundTasks):
+async def export_sondage_pdf(request: Request, survey_id: int, session: SessionDep, background_tasks: BackgroundTasks, expanded: Optional[bool] = False):
     """Exporte la visualisation d'un sondage au format PDF."""
     user, roles = require_roles(
         request,
@@ -874,6 +874,8 @@ async def export_sondage_pdf(request: Request, survey_id: int, session: SessionD
     # We construct the URL manually to bypass any existing query parameters (like ?teacher=...)
     base_url = str(request.base_url)
     pdf_url = f"{base_url}api/surveys/{survey_id}/visualisation"
+    if expanded:
+        pdf_url += "?expanded=true"
 
     cookies = []
     for name, value in request.cookies.items():
