@@ -473,13 +473,13 @@
                 if (select) select.value = t;
                 filterByTeacher(t);
             }
-
-            // Paramètre ?expanded=true
-            var expanded = params.get('expanded');
-            if (expanded === 'true') {
-                toggleAllSections(true);
-            }
         });
+
+        // Paramètre ?expanded=true — applied synchronously before chart init
+        var expandedParam = new URLSearchParams(window.location.search).get('expanded');
+        if (expandedParam === 'true') {
+            toggleAllSections(true);
+        }
     </script>
 </body>
 
