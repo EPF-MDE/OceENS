@@ -1,0 +1,164 @@
+<style>
+    /* --- THE MODAL OVERLAY --- */
+    .modal-pdf {
+        display: none;
+        position: fixed;
+        z-index: 1000;
+        left: 0;
+        top: 0;
+        width: 100%;
+        height: 100%;
+        background-color: rgba(0, 0, 0, 0.6);
+
+        display: none;
+        justify-content: center;
+        align-items: center;
+
+        animation: fadeIn 0.3s ease-out;
+    }
+
+    /* --- THE FLOATING CONTENT BOX --- */
+    .modal-pdf-content {
+        background-color: #fff;
+        padding: 30px;
+        border-radius: 15px;
+        min-width: 300px;
+        text-align: center;
+        position: relative;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+
+        animation: popUp 0.3s ease-out;
+    }
+
+    /* Close Button */
+    .close-btn-pdf {
+        position: absolute;
+        right: 15px;
+        top: 10px;
+        font-size: 28px;
+        font-weight: bold;
+        cursor: pointer;
+        color: #aaa;
+    }
+
+    .close-btn-pdf:hover {
+        color: #333;
+    }
+
+    .pdf-choice-buttons {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        margin-top: 20px;
+    }
+
+    .btn-pdf-choice {
+        display: block;
+        width: 100%;
+        padding: 14px;
+        font-size: 1rem;
+        font-weight: 600;
+        background: linear-gradient(135deg, #470a68, #5c1a7a);
+        color: white;
+        border: none;
+        border-radius: 8px;
+        cursor: pointer;
+        transition: all 0.25s;
+        letter-spacing: 0.3px;
+    }
+
+    .btn-pdf-choice:hover {
+        background: linear-gradient(135deg, #5c1a7a, #7b2fa0);
+        transform: translateY(-1px);
+        box-shadow: 0 4px 16px rgba(71, 10, 104, 0.35);
+    }
+
+    .btn-pdf-choice-short {
+      background: linear-gradient(135deg, #b42318, #d4342a);
+    }
+
+    .btn-pdf-choice-short:hover {
+      background: linear-gradient(135deg, #d4342a, #e84f46);
+      box-shadow: 0 4px 16px rgba(180, 35, 24, 0.35);
+    }
+
+    .btn-pdf-choice-expanded {
+      background: linear-gradient(135deg, #1876b4, #2a94d8);
+    }
+
+    .btn-pdf-choice-expanded:hover {
+      background: linear-gradient(135deg, #2a94d8, #4aabef);
+      box-shadow: 0 4px 16px rgba(24, 118, 180, 0.35);
+    }
+
+    .btn-pdf-choice em {
+        display: block;
+        font-size: 0.78rem;
+        font-weight: 400;
+        opacity: 0.85;
+        margin-top: 3px;
+    }
+
+    /* --- ANIMATIONS --- */
+    @keyframes fadeIn {
+        from { opacity: 0; }
+        to { opacity: 1; }
+    }
+
+    @keyframes popUp {
+        from {
+            transform: scale(0.7);
+            opacity: 0;
+        }
+        to {
+            transform: scale(1);
+            opacity: 1;
+        }
+    }
+</style>
+
+
+<!-- The Modal -->
+<div id="pdfModal" class="modal-pdf">
+    <div class="modal-pdf-content">
+        <span class="close-btn-pdf" onclick="closePdfModal()">&times;</span>
+        <h3 style="margin: 0 0 6px 0;">Choisir le format d'export PDF</h3>
+        <p style="font-size: 0.85rem; color: #666; margin: 0;">Sélectionnez la version souhaitée :</p>
+        <input type="hidden" id="pdfSurveyId">
+        <div class="pdf-choice-buttons">
+          <a id="pdf-short-link" class="btn-pdf-choice btn-pdf-choice-short" href="#" download>
+            Version courte
+            <em>Résumé synthétique du sondage</em>
+          </a>
+          <a id="pdf-expanded-link" class="btn-pdf-choice btn-pdf-choice-expanded" href="#" download>
+            Version détaillée
+            <em>Toutes les sections développées</em>
+          </a>
+        </div>
+    </div>
+</div>
+
+<script type="text/javascript">
+    function openPdfModal(survey_id) {
+        const modal = document.getElementById("pdfModal");
+        document.getElementById("pdfSurveyId").value = survey_id;
+
+        // Pre-fill download links
+        document.getElementById("pdf-short-link").href = `/api/surveys/${survey_id}/export-pdf`;
+        document.getElementById("pdf-expanded-link").href = `/api/surveys/${survey_id}/export-pdf?expanded=true`;
+
+        modal.style.display = "flex";
+    }
+
+    function closePdfModal() {
+        document.getElementById("pdfModal").style.display = "none";
+    }
+
+    // Close when clicking the dark overlay
+    window.onclick = function (event) {
+        const modal = document.getElementById("pdfModal");
+        if (event.target == modal) {
+            closePdfModal();
+        }
+    }
+</script>
