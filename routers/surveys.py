@@ -854,7 +854,7 @@ async def export_sondage_pdf(request: Request, survey_id: int, session: SessionD
     user, roles = require_roles(
         request,
         session,
-        ["admin", "program_manager", "campus_manager"],
+        ["admin", "program_manager", "campus_manager", "facilitator"],
     )
     if user is None:
         return JSONResponse(content={"error": "Accès refusé."}, status_code=403)
@@ -911,7 +911,7 @@ def visualisation_page(request: Request, survey_id: int, session: SessionDep, ex
     user,roles = require_roles(
         request,
         session,
-        ["admin", "program_manager", "campus_manager"],
+        ["admin", "program_manager", "campus_manager", "facilitator"],
     )
     if user is None:
         return RedirectResponse(url="/")

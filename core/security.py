@@ -182,12 +182,14 @@ def get_results_program_codes(
 ) -> list[str]:
     """Résout les filières dont les résultats sont consultables/exportables.
 
-    Combine les filières des rôles program_manager (accès direct) et celles
+    Combine les filières des rôles program_manager (accès direct), de facilitator et celles
     déduites des rôles campus_manager, en dédoublonnant (dict.fromkeys garde
     l'ordre).
     """
     program_codes = get_role_scopes(roles, "program_manager")
+    program_codes.extend(get_role_scopes(roles, "facilitator"))
     program_codes.extend(get_campus_manager_program_codes(session, roles))
+    
     return list(dict.fromkeys(program_codes))
 
 
