@@ -1,8 +1,45 @@
-<script src="https://code.highcharts.com/highcharts.js"></script>
+<script src="/static/vendor/highcharts/highcharts.js"></script>
 <script>
-    function renderAnswerChart(dataSourceId, containerId, chartType = 'bar') {
+    // Charts-ready tracking for PDF export
+    window.__chartQueue = [];
+    var _pendingCharts = 0;
+    var _resolvedCharts = 0;
+    var __chartsResolveFn = null;
+    window.__chartsReady = new Promise(function (resolve) {
+        __chartsResolveFn = resolve;
+    });
+
+    // Resolve immediately if no charts are registered after a delay
+    document.addEventListener('DOMContentLoaded', function () {
+        setTimeout(function () {
+            processChartQueue();
+            if (_pendingCharts === 0 && __chartsResolveFn) {
+                __chartsResolveFn();
+            }
+        }, 500);
+    });
+
+    function _onChartReady() {
+        _resolvedCharts++;
+        if (_resolvedCharts >= _pendingCharts && __chartsResolveFn) {
+            __chartsResolveFn();
+        }
+    }
+
+    function processChartQueue() {
+        while (window.__chartQueue.length > 0 && typeof Highcharts !== 'undefined') {
+            var item = window.__chartQueue.shift();
+            renderAnswerChart(item.dataSourceId, item.containerId, item.chartType, item.onReady);
+        }
+    }
+
+    function renderAnswerChart(dataSourceId, containerId, chartType, onReady) {
+        if (typeof Highcharts === 'undefined') {
+            window.__chartQueue.push({ dataSourceId, containerId, chartType: chartType || 'bar', onReady });
+            return;
+        }
         const source = document.getElementById(dataSourceId);
-        if (!source || typeof Highcharts === 'undefined') return;
+        if (!source) return;
 
         const payload = JSON.parse(source.textContent);
         if (chartType === 'pie' && payload.allow_pie === false) chartType = 'bar';
@@ -93,8 +130,11 @@
             }
         };
 
-        Highcharts.chart(containerId, Object.assign({}, common, specific));
+        var chartConfig = Object.assign({}, common, specific);
+        if (onReady) {
+            chartConfig.events = { load: function () { onReady(); } };
+        }
+        Highcharts.chart(containerId, chartConfig);
     }
-
     
 </script>
