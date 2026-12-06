@@ -16,5 +16,6 @@
       "description": "Any change to a function signature, a new environment variable in .env, or a new dependency in requirements.txt MUST be accompanied by an immediate update to GLOSSARY.md or docs/adr/.",
       "action": "enforce_doc_updates"
     }
-  ]
+  ],
+  "limit": { "context": 32768 }
 }
