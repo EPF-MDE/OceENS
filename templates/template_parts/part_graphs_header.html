@@ -9,13 +9,14 @@
         __chartsResolveFn = resolve;
     });
 
-    // Resolve immediately if no charts are registered after DOM is ready
+    // Resolve immediately if no charts are registered after a delay
     document.addEventListener('DOMContentLoaded', function () {
         setTimeout(function () {
+            processChartQueue();
             if (_pendingCharts === 0 && __chartsResolveFn) {
                 __chartsResolveFn();
             }
-        }, 100);
+        }, 500);
     });
 
     function _onChartReady() {
@@ -25,9 +26,20 @@
         }
     }
 
-    function renderAnswerChart(dataSourceId, containerId, chartType = 'bar') {
+    function processChartQueue() {
+        while (window.__chartQueue.length > 0 && typeof Highcharts !== 'undefined') {
+            var item = window.__chartQueue.shift();
+            renderAnswerChart(item.dataSourceId, item.containerId, item.chartType, item.onReady);
+        }
+    }
+
+    function renderAnswerChart(dataSourceId, containerId, chartType, onReady) {
+        if (typeof Highcharts === 'undefined') {
+            window.__chartQueue.push({ dataSourceId, containerId, chartType: chartType || 'bar', onReady });
+            return;
+        }
         const source = document.getElementById(dataSourceId);
-        if (!source || typeof Highcharts === 'undefined') return;
+        if (!source) return;
 
         const payload = JSON.parse(source.textContent);
         if (chartType === 'pie' && payload.allow_pie === false) chartType = 'bar';
@@ -118,8 +130,11 @@
             }
         };
 
-        Highcharts.chart(containerId, Object.assign({}, common, specific));
+        var chartConfig = Object.assign({}, common, specific);
+        if (onReady) {
+            chartConfig.events = { load: function () { onReady(); } };
+        }
+        Highcharts.chart(containerId, chartConfig);
     }
-
     
 </script>

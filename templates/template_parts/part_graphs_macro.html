@@ -18,8 +18,7 @@
 <script>
     _pendingCharts++;
     document.addEventListener('DOMContentLoaded', () => {
-        renderAnswerChart('data-{{ chart_id }}', 'chart-{{ chart_id }}');
-        _onChartReady();
+        renderAnswerChart('data-{{ chart_id }}', 'chart-{{ chart_id }}', 'bar', _onChartReady);
     });
 </script>
 {% endmacro %}
