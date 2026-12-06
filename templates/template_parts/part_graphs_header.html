@@ -1,5 +1,30 @@
 <script src="https://code.highcharts.com/highcharts.js"></script>
 <script>
+    // Charts-ready tracking for PDF export
+    window.__chartQueue = [];
+    var _pendingCharts = 0;
+    var _resolvedCharts = 0;
+    var __chartsResolveFn = null;
+    window.__chartsReady = new Promise(function (resolve) {
+        __chartsResolveFn = resolve;
+    });
+
+    // Resolve immediately if no charts are registered after DOM is ready
+    document.addEventListener('DOMContentLoaded', function () {
+        setTimeout(function () {
+            if (_pendingCharts === 0 && __chartsResolveFn) {
+                __chartsResolveFn();
+            }
+        }, 100);
+    });
+
+    function _onChartReady() {
+        _resolvedCharts++;
+        if (_resolvedCharts >= _pendingCharts && __chartsResolveFn) {
+            __chartsResolveFn();
+        }
+    }
+
     function renderAnswerChart(dataSourceId, containerId, chartType = 'bar') {
         const source = document.getElementById(dataSourceId);
         if (!source || typeof Highcharts === 'undefined') return;
