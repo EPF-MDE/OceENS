@@ -2,8 +2,11 @@
 
 from typing import Dict, List, Optional
 from datetime import datetime
+from starlette.background import BackgroundTasks
+from fastapi.responses import FileResponse
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from starlette.background import BackgroundTasks
 from pydantic import BaseModel
 from sqlmodel import Session, delete, func, select
 from core.auth import get_current_user
@@ -14,6 +17,7 @@ from core.security import _check_sondage_access_and_status, can_manage_survey, g
 from services.helpers import delete_survey_with_relations
 from sondage_loader import load_sondage_complet
 from services.export_csv import generate_csv_response
+from services.export_pdf import export_survey_to_pdf_service
 from services.visualisation_data import bilingual_text, get_visualisation_context2
 
 router = APIRouter(tags=["API"], prefix="/api")
@@ -844,13 +848,70 @@ def export_sondage_csv(request: Request, survey_id: int, session: SessionDep):
     return resp
 
 
+@router.get("/surveys/{survey_id}/export-pdf", response_class=HTMLResponse)
+async def export_sondage_pdf(request: Request, survey_id: int, session: SessionDep, background_tasks: BackgroundTasks, expanded: Optional[bool] = False):
+    """Exporte la visualisation d'un sondage au format PDF."""
+    user, roles = require_roles(
+        request,
+        session,
+        ["admin", "program_manager", "campus_manager", "facilitator"],
+    )
+    if user is None:
+        return JSONResponse(content={"error": "Accès refusé."}, status_code=403)
+
+    allowed_programs = get_results_program_codes(session, roles)
+
+    survey, error_or_warning, _, _ = _check_sondage_access_and_status(
+        session, survey_id, roles, allowed_programs
+    )
+    if not survey:
+        return JSONResponse(
+            content={"error": error_or_warning["error"]},
+            status_code=error_or_warning["status_code"],
+        )
+
+    # We use the same context as for the visualisation page, but we point to a specific URL.
+    # We construct the URL manually to bypass any existing query parameters (like ?teacher=...)
+    base_url = str(request.base_url)
+    pdf_url = f"{base_url}api/surveys/{survey_id}/visualisation"
+    if expanded:
+        pdf_url += "?expanded=true"
+
+    cookies = []
+    for name, value in request.cookies.items():
+        cookies.append({
+            "name": name,
+            "value": value,
+            "domain": request.url.netloc,
+            "path": "/"
+        })
+
+    pdf_file_path = await export_survey_to_pdf_service(pdf_url, survey_id, cookies=cookies)
+
+    if not pdf_file_path:
+        return JSONResponse(content={"error": "Failed to generate PDF"}, status_code=500)
+
+    async def cleanup_pdf(path: str):
+        import os, asyncio
+        await asyncio.sleep(10) # Wait for download to finish
+        if os.path.exists(path):
+            os.remove(path)
+
+    background_tasks.add_task(cleanup_pdf, pdf_file_path)
+
+    return FileResponse(
+        path=pdf_file_path,
+        filename=f"survey_{survey_id}_export.pdf",
+    )
+
+
 @router.get("/surveys/{survey_id}/visualisation", response_class=HTMLResponse)
-def visualisation_page(request: Request, survey_id: int, session: SessionDep):
+def visualisation_page(request: Request, survey_id: int, session: SessionDep, expanded: Optional[bool] = False):
     """Affiche la page de visualisation des résultats d'un sondage."""
     user,roles = require_roles(
         request,
         session,
-        ["admin", "program_manager", "campus_manager"],
+        ["admin", "program_manager", "campus_manager", "facilitator"],
     )
     if user is None:
         return RedirectResponse(url="/")
@@ -871,6 +932,7 @@ def visualisation_page(request: Request, survey_id: int, session: SessionDep):
 
     context = get_visualisation_context2(survey_id)
     context["user"] = user
+    context["expanded"] = expanded
 
     # URL de retour = page qui a envoyé l'utilisateur ici (dashboard admin,
     # program_manager, etc.). Si le referer est la page elle-même (rechargement)

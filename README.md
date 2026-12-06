@@ -115,11 +115,17 @@ docker run -p 8000:8000 --env-file .env -v oceens_db:/app/database -v ./import:/
 
 3. **Installer les dépendances**
 
-   ```bash
-   pip install -r requirements.txt
-   ```
+    ```bash
+    pip install -r requirements.txt
+    ```
 
-4. **Ajouter la base de données**
+    4. **Installer les dépendances de navigation (pour l'export PDF)** :
+
+       ```bash
+       playwright install chromium
+       ```
+
+    5. **Ajouter la base de données**
    Créer un dossier `database/` puis y placer le fichier `db_oceens.db`, ou laisser `seed_all_if_necessary()` initialiser une base vide au premier démarrage.
 
 5. **Lancer l'application** :
