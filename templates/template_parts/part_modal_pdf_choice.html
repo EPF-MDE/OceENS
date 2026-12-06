@@ -126,11 +126,11 @@
         <p style="font-size: 0.85rem; color: #666; margin: 0;">Sélectionnez la version souhaitée :</p>
         <input type="hidden" id="pdfSurveyId">
         <div class="pdf-choice-buttons">
-          <a id="pdf-short-link" class="btn-pdf-choice btn-pdf-choice-short" href="#" download>
+          <a id="pdf-short-link" class="btn-pdf-choice btn-pdf-choice-short" href="#" download onclick="return handlePdfDownload(event, this)">
             Version courte
             <em>Résumé synthétique du sondage</em>
           </a>
-          <a id="pdf-expanded-link" class="btn-pdf-choice btn-pdf-choice-expanded" href="#" download>
+          <a id="pdf-expanded-link" class="btn-pdf-choice btn-pdf-choice-expanded" href="#" download onclick="return handlePdfDownload(event, this)">
             Version détaillée
             <em>Toutes les sections développées</em>
           </a>
@@ -147,6 +147,11 @@
         document.getElementById("pdf-short-link").href = `/api/surveys/${survey_id}/export-pdf`;
         document.getElementById("pdf-expanded-link").href = `/api/surveys/${survey_id}/export-pdf?expanded=true`;
 
+        // Reset download lock and re-enable buttons
+        pdfDownloading = false;
+        document.getElementById("pdf-short-link").style.pointerEvents = "auto";
+        document.getElementById("pdf-expanded-link").style.pointerEvents = "auto";
+
         modal.style.display = "flex";
     }
 
@@ -155,10 +160,24 @@
     }
 
     // Close when clicking the dark overlay
-    window.onclick = function (event) {
+    window.addEventListener('click', function (event) {
         const modal = document.getElementById("pdfModal");
-        if (event.target == modal) {
+        if (event.target === modal) {
             closePdfModal();
         }
+    });
+
+    var pdfDownloading = false;
+
+    function handlePdfDownload(event, link) {
+        if (pdfDownloading) {
+            event.preventDefault();
+            return false;
+        }
+        pdfDownloading = true;
+        document.getElementById("pdf-short-link").style.pointerEvents = "none";
+        document.getElementById("pdf-expanded-link").style.pointerEvents = "none";
+        closePdfModal();
+        return true;
     }
 </script>
