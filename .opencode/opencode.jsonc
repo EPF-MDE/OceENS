@@ -1,0 +1,20 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "rules": [
+    {
+      "id": "verification-mandate",
+      "description": "An agent is forbidden from declaring a task 'Completed' or 'arg-success' unless they have successfully run the relevant pytest test or verified the change with a bash command (e.g., curl for API routes).",
+      "action": "verify_before_completion"
+    },
+    {
+      "id": "context-hygiene",
+      "description": "If the agent detects frequent use of /clear, or if they notice the context window is growing with long, repetitive logs, they MUST proactively suggest a /compact or /handoff.",
+      "action": "monitor_context_drift"
+    },
+    {
+      "id": "documentation-first",
+      "description": "Any change to a function signature, a new environment variable in .env, or a new dependency in requirements.txt MUST be accompanied by an immediate update to GLOSSARY.md or docs/adr/.",
+      "action": "enforce_doc_updates"
+    }
+  ]
+}
