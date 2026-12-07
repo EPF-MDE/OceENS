@@ -19,6 +19,7 @@ from sondage_loader import load_sondage_complet
 from services.export_csv import generate_csv_response
 from services.export_pdf import export_survey_to_pdf_service
 from services.visualisation_data import bilingual_text, get_visualisation_context2
+from core.dependencies import logger
 
 router = APIRouter(tags=["API"], prefix="/api")
 
@@ -893,15 +894,24 @@ async def export_sondage_pdf(request: Request, survey_id: int, session: SessionD
 
     async def cleanup_pdf(path: str):
         import os, asyncio
-        await asyncio.sleep(10) # Wait for download to finish
+        await asyncio.sleep(60) # Wait for download to finish
+        logger.debug(f"Suppression du pdf temporaire {path}")
+
         if os.path.exists(path):
             os.remove(path)
 
     background_tasks.add_task(cleanup_pdf, pdf_file_path)
 
+    if expanded:
+        filename=filename=f"survey_{survey_id}_full_export.pdf"
+    else:
+        filename=filename=f"survey_{survey_id}_short_export.pdf"
+
+    logger.debug(f"Envoi de {pdf_file_path} sous le nom {filename} pour téléchargement.")
+
     return FileResponse(
         path=pdf_file_path,
-        filename=f"survey_{survey_id}_export.pdf",
+        filename=filename,
     )
 
 

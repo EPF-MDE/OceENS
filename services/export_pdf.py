@@ -2,6 +2,9 @@ import asyncio
 from typing import Any
 
 from playwright.async_api import async_playwright
+from tempfile import NamedTemporaryFile
+from core.dependencies import logger
+
 
 
 async def generate_pdf_from_url(url: str, output_path: str, cookies: list[dict[str, Any]] | None = None):
@@ -37,8 +40,15 @@ async def export_survey_to_pdf_service(url: str, survey_id: int, cookies: list[d
     Orchestrates the PDF generation and returns the path to the generated file.
     """
     # Use a temporary filename in /tmp/opencode (or similar writable dir)
-    output_path = f"/tmp/survey_{survey_id}.pdf"
+    with NamedTemporaryFile(
+        prefix=f"survey_{survey_id}_",
+        suffix=".pdf",
+        delete=False
+    ) as tmp:
+        output_path = tmp.name
+    logger.debug(f"Le pdf est généré temporaire vers {output_path}")
 
+    
     try:
         await generate_pdf_from_url(url, output_path, cookies=cookies)
         return output_path

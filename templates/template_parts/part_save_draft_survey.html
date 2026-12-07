@@ -115,15 +115,9 @@
         }
 
         // Succès — construire le message
-        if (result.nb_emails_lus) {
-            this.showNotification(
-                `Sondage publié ! ${result.nb_emails_lus} étudiant(s) traité(s) — ` +
-                `${result.nb_users_crees} nouveau(x), ${result.nb_repondre_inseres} assigné(s).`,
-                'success'
-            );
-        } else {
-            this.showNotification('Sondage publié avec succès !', 'success');
-        }
+        
+        this.showNotification('Sondage sauvegardé avec succès !', 'success');
+        
 
         // Attendre un peu pour lire la notification, puis rediriger
 
