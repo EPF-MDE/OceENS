@@ -37,7 +37,7 @@ DATABASE_PATH.mkdir(parents=True, exist_ok=True)
 DATABASE_URL = f"sqlite:///{(DATABASE_PATH / 'db_oceens.db').resolve().as_posix()}"
 
 # check_same_thread=False : nécessaire pour SQLite avec FastAPI (multi-thread)
-engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
+engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False},pool_size=20)
 
 # Colonnes ajoutées après la première mise en production, par table. SQLite
 # accepte `ALTER TABLE ... ADD COLUMN` sans réécrire la table, et une colonne
