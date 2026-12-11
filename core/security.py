@@ -45,7 +45,7 @@ def check_role(roles: list[str], allowed_roles: list[str]):
 
 def require_roles(
     request: Request, session: SessionDep, allowed_roles: list[str]
-) -> dict | None:
+    ) -> tuple[dict | None, list[str]]:
     """
     Vérifie que l'utilisateur connecté possède un rôle autorisé.
 
@@ -75,7 +75,7 @@ def require_roles(
     # 1. L'utilisateur est-il connecté ?
     user = get_current_user(request)
     if not user:
-        return None,None
+        return None,[]
 
     # 2. Récupérer tous les rôles de l'utilisateur, concaténés en une chaîne
     #    group_concat renvoie ex: "admin,program_manager:INFO". Défaut: student.
@@ -94,7 +94,7 @@ def require_roles(
         return user,roles
 
     # Aucun rôle autorisé ne correspond
-    return None,None
+    return None, []
 
 
 # ┌─ Fonctions utilitaires ──────────────────────────────────────────────┐
@@ -218,6 +218,10 @@ def parse_rprm_formations(role: str) -> list[str]:
 
 
 def can_manage_survey(roles: list[str], survey_program: str | None) -> bool:
+    """ Escape the case where roles is None """
+    roles = roles or []
+
+
     """Vérifie qu'un admin ou un RPRM de la formation peut gérer le sondage."""
     if "admin" in roles:
         return True
