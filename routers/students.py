@@ -214,12 +214,11 @@ def _get_survey_for_student_management(
     session: Session,
 ):
     """Retourne le sondage si l'utilisateur peut gérer ses étudiants."""
-    auth_result = require_roles(request, session, ["admin", "program_manager"])
-    if auth_result is None:
+    user, roles = require_roles(request, session, ["admin", "program_manager"])
+    if user is None:
         return None, JSONResponse(
             content={"error": "Accès refusé."}, status_code=403
         )
-    user,roles = auth_result
 
     survey = session.exec(
         select(Survey).where(Survey.survey_id == survey_id)

@@ -36,8 +36,8 @@ def create_user(request: Request, body: UserCreate, session: SessionDep):
     que l'inscription des étudiants), refuse les doublons.
     """
     # ── Sécurité : admin uniquement ──
-    auth_result = require_roles(request, session, ["admin"])
-    if auth_result is None:
+    user,roles = require_roles(request, session, ["admin"])
+    if user is None:
         return JSONResponse(
             content={"error": "Accès refusé. Rôle Admin requis."}, status_code=403
         )

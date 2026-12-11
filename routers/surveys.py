@@ -63,13 +63,12 @@ async def create_survey(
     Si l'import Excel échoue, le survey est annulé (ROLLBACK).
     """
     # ── Sécurité : vérifier que l'utilisateur est Admin ou RP-RM ──
-    auth_result = require_roles(request, session, ["admin", "program_manager"])
-    if auth_result is None:
+    user,roles = require_roles(request, session, ["admin", "program_manager"])
+    if user is None:
         return JSONResponse(
             content={"error": "Accès refusé. Rôle Admin ou RP-RM requis."},
             status_code=403,
         )
-    user,roles = auth_result
 
     # ── Sécurité : vérifier que la program est autorisée pour le RP-RM ──
     allowed_programs = []

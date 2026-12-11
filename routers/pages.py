@@ -64,11 +64,10 @@ def surveys_create(
     d'un sondage existant (fonction de duplication).
     """
     # ── Sécurité : vérifier que l'utilisateur est Admin ou RP-RM ──
-    auth_result = require_roles(request, session, ["admin", "program_manager"])
-    if auth_result is None:
+    user,roles = require_roles(request, session, ["admin", "program_manager"])
+    if user is None:
         # Utilisateur non connecté ou rôle insuffisant → redirection
         return RedirectResponse(url="/")
-    user,roles = auth_result
 
     # Déterminer les formations autorisées pour un RP-RM
     allowed_programs = []

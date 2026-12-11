@@ -26,12 +26,11 @@ def generate_summaries(request: Request, survey_id: int, request_data: SummaryRe
     Passe le sondage en status=2 (génération en cours) pour verrouiller.
     """
     # ── Sécurité : admin, RP ou animateur ──
-    auth_result = require_roles(
+    user,roles = require_roles(
         request, session, ["admin", "program_manager", "facilitator"]
     )
-    if auth_result is None:
+    if user is None:
         return JSONResponse(content={"error": "Accès refusé."}, status_code=403)
-    user,roles = auth_result
 
     # Filières autorisées pour cet utilisateur (périmètre RP)
     allowed_programs = []
