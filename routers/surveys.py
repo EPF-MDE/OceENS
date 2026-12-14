@@ -707,13 +707,12 @@ def update_survey_status(
     status: int = Form(...),
 ):
     """Ouvre (1) ou ferme (0) un sondage, selon le périmètre de l'utilisateur."""
-    auth_result = require_roles(request, session, ["admin", "program_manager", "facilitator"])
-    if auth_result is None:
+    user,roles = require_roles(request, session, ["admin", "program_manager", "facilitator"])
+    if user is None:
         return JSONResponse(
             content={"error": "Accès refusé."},
             status_code=403,
         )
-    user,roles = auth_result
 
     if status not in (0, 1):
         return JSONResponse(
@@ -771,13 +770,12 @@ def delete_survey(
     redirection dashboard). La suppression en cascade est déléguée à
     delete_survey_with_relations().
     """
-    auth_result = require_roles(request, session, ["admin", "program_manager"])
-    if auth_result is None:
+    user,roles = require_roles(request, session, ["admin", "program_manager"])
+    if user is None:
         return JSONResponse(
             content={"error": "Accès refusé."},
             status_code=403,
         )
-    user,roles = auth_result
 
     survey = session.exec(
         select(Survey).where(Survey.survey_id == survey_id)

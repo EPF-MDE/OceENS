@@ -51,26 +51,26 @@ def require_roles(
 
     Logique :
     1. Récupère l'utilisateur via get_current_user()
-    2. Si pas connecté → retourne None
+    2. Si pas connecté → retourne (None, [])
     3. Vérifie si le rôle de l'utilisateur correspond à un des rôles autorisés
        - "admin" → match exact avec "admin"
        - "program_manager" → match si le rôle commence par "program_manager" (couvre "program_manager:MDE_P2027")
        - "student" → match exact avec "student"
-    4. Si le rôle ne correspond pas → retourne None
-    5. Si le rôle correspond → retourne le dict utilisateur
+    4. Si le rôle ne correspond pas → retourne (None, [])
+    5. Si le rôle correspond → retourne (utilisateur, rôles)
 
     Args :
         request : L'objet Request FastAPI
         allowed_roles : Liste de rôles autorisés, ex: ["admin", "program_manager"]
 
     Return :
-        dict avec {"name", "email", "role"} si autorisé, None sinon
+        Toujours un tuple : (dict utilisateur, liste de ses rôles) si autorisé,
+        (None, []) sinon. C'est `user` qu'il faut comparer à None, pas le tuple.
 
     Exemple :
-        auth_result = require_roles(request, session, ["admin", "program_manager"])
-        if auth_result is None:
+        user,roles = require_roles(request, session, ["admin", "program_manager"])
+        if user is None:
             return RedirectResponse(url="/")
-        user,roles = auth_result
     """
     # 1. L'utilisateur est-il connecté ?
     user = get_current_user(request)

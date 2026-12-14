@@ -91,13 +91,12 @@ def update_user_role(
     nouvelle liste, après avoir validé chaque rôle et son périmètre de campus.
     """
     # ── Sécurité : seul un Admin peut modifier les rôles ──
-    auth_result = require_roles(request, session, ["admin"])
-    if auth_result is None:
+    admin,roles = require_roles(request, session, ["admin"])
+    if admin is None:
         return JSONResponse(
             content={"error": "Accès refusé. Rôle Admin requis."},
             status_code=403,
         )
-    admin,roles = auth_result
 
     # Liste des campus réellement existants (pour valider les périmètres)
     valid_campuses = set(
