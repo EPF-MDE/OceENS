@@ -707,7 +707,7 @@ def update_survey_status(
     status: int = Form(...),
 ):
     """Ouvre (1) ou ferme (0) un sondage, selon le périmètre de l'utilisateur."""
-    auth_result = require_roles(request, session, ["admin", "program_manager"])
+    auth_result = require_roles(request, session, ["admin", "program_manager", "facilitator"])
     if auth_result is None:
         return JSONResponse(
             content={"error": "Accès refusé."},
