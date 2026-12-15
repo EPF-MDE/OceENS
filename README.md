@@ -637,8 +637,11 @@ OceENS/
     ├── llm/                       # Multi-provider LLM client (ollama/openai/anthropic)
     │   └── __init__.py            #     Its whole interface; the adapters are private modules
     │
+    ├── dashboards/                # Data shown by the dashboards
+    │   └── __init__.py            #     Its whole interface; the queries are in private modules
+    │
     ├── services/                  # Business logic
-    │   ├── helpers.py             #     Navigation, statistics, filters, sorting
+    │   ├── helpers.py             #     Navigation, form prefill, survey deletion, sorting
     │   ├── visualisation_data.py  #     Aggregations and visualisation context
     │   ├── llm_costs.py           #     Summary cost (measured tokens × price list)
     │   ├── export_pdf.py          #     PDF export of the results (Playwright)

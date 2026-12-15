@@ -5,12 +5,13 @@ import re
 from typing import List, Optional
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from sqlmodel import case, func, select
+from sqlmodel import func, select
 from oceens.core.database import SessionDep
-from oceens.models import Answer, Module, Option, Program, Prompt, Question, Respondent, Role, Submission, Summary, Survey, Template, User
+from oceens.dashboards import SurveyBoard, SurveyFilters, student_surveys, survey_board, teacher_satisfaction
+from oceens.models import Module, Program, Role, Survey, Template, User
 from oceens.core.dependencies import templates
 from oceens.core.security import VALID_ROLES, can_duplicate_survey, check_role, get_allowed_campuses, get_campus_manager_program_codes, get_results_program_codes, get_student_dashboard_redirect, get_role_scopes, parse_role_scopes, require_roles, role_to_dashboard_slug, signed_in_user
-from oceens.services.helpers import build_survey_prefill, filter_surveys, get_avg_stats, get_dashboard_navigation, get_stats_by_survey, teacher_sort_key
+from oceens.services.helpers import build_survey_prefill, get_dashboard_navigation, teacher_sort_key
 
 router = APIRouter(tags=["Pages"])
 dashboard_router = APIRouter(tags=["Dashboard"], prefix="/dashboard")
@@ -162,43 +163,11 @@ async def student_dashboard(request: Request, session: SessionDep):
     if dashboard_redirect:
         return RedirectResponse(url=dashboard_redirect)
 
-    rows = session.exec(
-        select(
-            Survey.survey_id,
-            Survey.program,
-            Program.campus,
-            Survey.semester,
-            Survey.school_year,
-            Survey.status,
-            Respondent.submission_date,
-        )
-        .join(User, Respondent.user_id == User.user_id)
-        .join(Survey, Respondent.survey_id == Survey.survey_id)
-        .join(Program, Program.code == Survey.program, isouter=True)
-        .where(User.mail == user["email"].casefold())
-    ).all()
-
-    surveys = []
-    all_answered_or_closed = True
-    for r in rows:
-        surveys.append(
-            {
-                "survey_id": r[0],
-                "program": r[1],
-                "campus": r[2],
-                "semester": r[3],
-                "school_year": r[4],
-                "is_closed": (r[5] != 1),
-                "is_draft": (r[5] == 3),
-                "is_answered": (r[6] != None),
-            }
-        )
-        if r[6] == None and r[5] != 0:
-            all_answered_or_closed = False
+    board = student_surveys(session, user["email"])
     context = {
         "user": user,
-        "surveys": surveys,
-        "all_answered_or_closed": all_answered_or_closed,
+        "surveys": board.surveys,
+        "all_answered_or_closed": board.all_answered_or_closed,
         "dashboard_navigation": get_dashboard_navigation(roles, "student"),
     }
     return templates.TemplateResponse(
@@ -206,6 +175,21 @@ async def student_dashboard(request: Request, session: SessionDep):
         name="dashboard/student.html",
         context=context,
     )
+
+
+def _board_context(user: dict, board: SurveyBoard, filters: SurveyFilters) -> dict:
+    """La part du contexte commune aux quatre dashboards de sondages."""
+    return {
+        "user": user,
+        "surveys": board.surveys,
+        "stats_by_survey": board.stats_by_survey,
+        "avg_stats": board.avg_stats,
+        "available_school_years": board.available_school_years,
+        "available_programs": board.available_programs,
+        "selected_school_year": filters.school_year or "",
+        "selected_semester": filters.semester or "",
+        "selected_program": filters.program or "",
+    }
 
 
 @dashboard_router.get("/program-manager", response_class=HTMLResponse)
@@ -229,134 +213,20 @@ async def program_manager_dashboard(
         return RedirectResponse(url="/")
 
     allowed_programs = get_role_scopes(roles, "program_manager")
-
-    # # Admin sans restriction : voit toutes les filières
-    # if (allowed_programs is None or allowed_programs == []) and ("admin" in roles):
-    #     db_programs = session.exec(select(Program)).all()
-    #     program_codes = [p.code for p in db_programs]
-
-    # # RPRM : voit uniquement ses filières
-    # else:
-    program_codes = [
-        p.code if hasattr(p, "code") else p for p in allowed_programs
-    ]
-
-    db_programs = session.exec(
-        select(Program).where(Program.code.in_(program_codes))
-    ).all()
-
-    rows = session.exec(
-        select(
-            Survey.survey_id,
-            Survey.program,
-            Program.campus,
-            Survey.semester,
-            Survey.school_year,
-            Survey.status,
-            func.count(Respondent.user_id).label("respondents_count"),
-            func.count(Respondent.submission_date).label("answers_count"),
-        )
-        .join(Program, Program.code == Survey.program, isouter=True)
-        .join(Respondent, Survey.survey_id == Respondent.survey_id, isouter=True)
-        .where(Survey.program.in_(program_codes))
-        .group_by(Survey.survey_id)
-        .order_by(Survey.survey_id.desc())
-    ).all()
-    db_programs = session.exec(select(Program)).all()
-    program_name_by_code = {p.code: p.name for p in db_programs}
-
-    submissions_rows = session.exec(
-        select(
-            Submission.survey_id,
-            func.count(Submission.submission_id).label("submissions_count"),
-        )
-        .group_by(Submission.survey_id)
-        .order_by(Submission.survey_id.desc())
-    ).all()
-
-    submissions_count = {r[0]:r[1] for r in submissions_rows}
-
-    surveys = [
-        {
-            "survey_id": r[0],
-            "program": r[1],
-            "program_name": program_name_by_code.get(r[1], r[1]),
-            "campus": r[2],
-            "semester": r[3],
-            "school_year": r[4],
-            "is_closed": (r[5] != 1),
-            "is_draft": (r[5] == 3),
-            "is_generating": (r[5] == 2),
-            "respondents_count": r[6],
-            "answers_count": r[7],
-            "submissions_count": submissions_count[r[0]] if r[0] in submissions_count.keys() else 0,
-        }
-        for r in rows
-    ]
-
-    available_school_years = sorted(
-        {s["school_year"] for s in surveys if s["school_year"]}, reverse=True
-    )
-    seen_codes: set = set()
-    available_programs = []
-    for s in surveys:
-        if s["program"] and s["program"] not in seen_codes:
-            seen_codes.add(s["program"])
-            available_programs.append({"code": s["program"], "name": s["program_name"]})
-    available_programs.sort(key=lambda p: p["name"])
-    surveys = filter_surveys(surveys, school_year, semester, program)
-
-    stats_by_survey = get_stats_by_survey(
-        session, surveys
-    )
-    avg_stats = get_avg_stats(session, surveys)
-
-    programs = [
-        {
-            "code": p.code,
-            "name": p.name,
-            "campus": p.campus,
-        }
-        for p in db_programs
-    ]
-
-    prompts = [
-        {"prompt_id": p.prompt_id, "description": p.description} for p in  session.exec(select(Prompt)).all()
-    ]
-
-    summary_rows = session.exec(select(Summary.survey_id,func.count(Summary.summary_id),func.count(Summary.summary_text),func.sum(case(
-   (
-       Summary.http_status == 0,0
-   ),
-   (
-       Summary.http_status == 200,0
-   ),
-   else_=1
-))).group_by(Summary.survey_id)).all()
-
-    summaries = { s[0]:
-         {"summaries_count": s[1], "summaries_done": s[2], "summaries_error": s[3]} for s in  summary_rows }
-
+    filters = SurveyFilters(school_year, semester, program)
+    board = survey_board(session, allowed_programs, filters)
 
     context = {
-        "user": user,
-        "surveys": surveys,
-        "stats_by_survey": stats_by_survey,
-        "avg_stats": avg_stats,
-        "available_school_years": available_school_years,
-        "available_programs": available_programs,
-        "selected_school_year": school_year or "",
-        "selected_semester": semester or "",
-        "selected_program": program or "",
-        "programs": programs,
+        **_board_context(user, board, filters),
+        "programs": board.programs,
         "allowed_programs":allowed_programs,
         "can_view_survey_students": True,
         "can_delete_survey": True,
         "can_update_survey_status": True,
         "can_duplicate_survey": True,
         "can_generate_summaries":True,
-        "prompts":prompts,
-        "summaries":summaries,
+        "prompts": board.prompts,
+        "summaries": board.summaries,
         "dashboard_navigation": get_dashboard_navigation(
             roles, "program-manager"
         ),
@@ -391,94 +261,11 @@ async def campus_manager_dashboard(
 
     allowed_campuses = get_allowed_campuses(roles)
     program_codes = get_campus_manager_program_codes(session, roles)
-    db_programs = session.exec(
-        select(Program).where(Program.code.in_(program_codes))
-    ).all()
-    program_name_by_code = {
-        program.code: program.name for program in db_programs
-    }
-
-    rows = session.exec(
-        select(
-            Survey.survey_id,
-            Survey.program,
-            Program.campus,
-            Survey.semester,
-            Survey.school_year,
-            Survey.status,
-            func.count(Respondent.user_id).label("respondents_count"),
-            func.count(Respondent.submission_date).label("answers_count"),
-        )
-        .join(Program, Program.code == Survey.program, isouter=True)
-        .join(Respondent, Survey.survey_id == Respondent.survey_id, isouter=True)
-        .where(Survey.program.in_(program_codes))
-        .group_by(Survey.survey_id)
-        .order_by(Survey.survey_id.desc())
-    ).all()
-
-    survey_ids = [row[0] for row in rows]
-    submissions_count = {}
-    if survey_ids:
-        submissions_rows = session.exec(
-            select(
-                Submission.survey_id,
-                func.count(Submission.submission_id).label("submissions_count"),
-            )
-            .where(Submission.survey_id.in_(survey_ids))
-            .group_by(Submission.survey_id)
-        ).all()
-        submissions_count = {row[0]: row[1] for row in submissions_rows}
-
-    surveys = [
-        {
-            "survey_id": row[0],
-            "program": row[1],
-            "program_name": program_name_by_code.get(row[1], row[1]),
-            "campus": row[2],
-            "semester": row[3],
-            "school_year": row[4],
-            "is_closed": (row[5] != 1),
-            "is_draft": (row[5] == 3),
-            "is_generating": (row[5] == 2),
-            "respondents_count": row[6],
-            "answers_count": row[7],
-            "submissions_count": submissions_count.get(row[0], 0),
-        }
-        for row in rows
-    ]
-
-    available_school_years = sorted(
-        {s["school_year"] for s in surveys if s["school_year"]}, reverse=True
-    )
-    seen_codes: set = set()
-    available_programs = []
-    for s in surveys:
-        if s["program"] and s["program"] not in seen_codes:
-            seen_codes.add(s["program"])
-            available_programs.append({"code": s["program"], "name": s["program_name"]})
-    available_programs.sort(key=lambda p: p["name"])
-    # Campus manager : seulement les sondages fermés avec au moins un répondant
-    surveys = [
-        s for s in surveys
-        if s["is_closed"] and s["respondents_count"] > 0
-    ]
-    surveys = filter_surveys(surveys, school_year, semester, program)
-
-    stats_by_survey = get_stats_by_survey(
-        session, surveys
-    )
-    avg_stats = get_avg_stats(session, surveys)
+    filters = SurveyFilters(school_year, semester, program)
+    board = survey_board(session, program_codes, filters, results_only=True)
 
     context = {
-        "user": user,
-        "surveys": surveys,
-        "stats_by_survey": stats_by_survey,
-        "avg_stats": avg_stats,
-        "available_school_years": available_school_years,
-        "available_programs": available_programs,
-        "selected_school_year": school_year or "",
-        "selected_semester": semester or "",
-        "selected_program": program or "",
+        **_board_context(user, board, filters),
         "allowed_campuses": allowed_campuses,
         "can_view_survey_students": False,
         "can_delete_survey": False,
@@ -524,100 +311,19 @@ async def teachers_analytics(
     # Scope : union des programmes accessibles selon les rôles de l'utilisateur
     # (campus_manager → programmes du campus, program_manager → programmes assignés).
     program_codes = get_results_program_codes(session, roles)
-    db_programs = session.exec(
-        select(Program).where(Program.code.in_(program_codes))
-    ).all()
-    program_name_by_code = {p.code: p.name for p in db_programs}
-
-    # Score de satisfaction par (prof, sondage) :
-    # on filtre sur QCU_Satisfaction avec Answer.teacher renseigné
-    # (ces réponses se trouvent dans les sections ME — évaluation de module/enseignant).
-    rows = session.exec(
-        select(
-            Answer.teacher,
-            Module.survey_id,
-            Survey.program,
-            Survey.school_year,
-            Survey.semester,
-            Survey.status,
-            func.count(Answer.answer_id).label("total"),
-            func.sum(case((Option.is_positive == 1, 1), else_=0)).label("positives"),
-        )
-        .join(Module, Module.module_id == Answer.module_id)
-        .join(Survey, Survey.survey_id == Module.survey_id)
-        .join(Submission, Submission.submission_id == Answer.submission_id)
-        .join(Question, Question.question_id == Answer.question_id)
-        .join(Option, Option.option_id == Answer.option_id)
-        .where(
-            Survey.program.in_(program_codes),
-            Question.question_type == "QCU_Satisfaction",
-            Answer.teacher.is_not(None),
-            Answer.teacher != "",
-        )
-        .group_by(Answer.teacher, Module.survey_id)
-        .order_by(Answer.teacher, Survey.school_year.desc(), Module.survey_id.desc())
-    ).all()
-
-    # Construction de la liste complète avant filtrage (pour les menus déroulants)
-    selected_teacher = teacher or ""  # sauvegarder avant que la boucle réutilise le nom `teacher`
-    teachers_raw: dict = {}
-    for teacher, survey_id, prog, sy, sem, status, total, positives in rows:
-        teacher_key = teacher.title() if teacher else teacher
-        if teacher_key not in teachers_raw:
-            teachers_raw[teacher_key] = {"name": teacher_key, "surveys": []}
-        score = round(100 * positives / total, 1) if total and total > 0 else None
-        teachers_raw[teacher_key]["surveys"].append(
-            {
-                "survey_id": survey_id,
-                "program": prog,
-                "program_name": program_name_by_code.get(prog, prog),
-                "school_year": sy or "—",
-                "semester": sem or "—",
-                "is_closed": (status != 1),
-                "is_draft": (status == 3),
-                "score": score,
-                "total_answers": int(total) if total else 0,
-            }
-        )
-
-    all_surveys = [s for t in teachers_raw.values() for s in t["surveys"]]
-    available_school_years = sorted(
-        {s["school_year"] for s in all_surveys if s["school_year"] != "—"}, reverse=True
-    )
-    seen_codes: set = set()
-    available_programs = []
-    for s in all_surveys:
-        if s["program"] and s["program"] not in seen_codes:
-            seen_codes.add(s["program"])
-            available_programs.append({"code": s["program"], "name": s["program_name"]})
-    available_programs.sort(key=lambda p: p["name"])
-    available_teachers = sorted(teachers_raw.keys(), key=teacher_sort_key)
-
-    # Filtrage des surveys par enseignant ; on écarte les enseignants sans résultat
-    filtered_teachers = []
-    for t in teachers_raw.values():
-        filtered_surveys = [
-            s for s in t["surveys"]
-            if (not school_year or s["school_year"] == school_year)
-            and (not semester or s["semester"] == semester)
-            and (not program or s["program"] == program)
-            and (not selected_teacher or t["name"] == selected_teacher)
-        ]
-        if filtered_surveys:
-            filtered_teachers.append({"name": t["name"], "surveys": filtered_surveys})
-
-    sorted_teachers = sorted(filtered_teachers, key=lambda t: teacher_sort_key(t["name"]))
+    filters = SurveyFilters(school_year, semester, program)
+    board = teacher_satisfaction(session, program_codes, filters, teacher)
 
     context = {
         "user": user,
-        "teachers": sorted_teachers,
-        "available_school_years": available_school_years,
-        "available_programs": available_programs,
-        "available_teachers": available_teachers,
+        "teachers": board.teachers,
+        "available_school_years": board.available_school_years,
+        "available_programs": board.available_programs,
+        "available_teachers": board.available_teachers,
         "selected_school_year": school_year or "",
         "selected_semester": semester or "",
         "selected_program": program or "",
-        "selected_teacher": selected_teacher,
+        "selected_teacher": teacher or "",
         "dashboard_navigation": get_dashboard_navigation(roles, ""),
     }
 
@@ -645,133 +351,20 @@ async def facilitator_dashboard(
         return RedirectResponse(url="/")
 
     allowed_programs = get_role_scopes(roles, "facilitator")
-
-    # Admin sans restriction : voit toutes les filières
-    # if (allowed_programs is None or allowed_programs == []) and ("admin" in roles):
-    #     db_programs = session.exec(select(Program)).all()
-    #     program_codes = [p.code for p in db_programs]
-
-    # Facilitator : voit uniquement ses filières
-    # else:
-    program_codes = [
-        p.code if hasattr(p, "code") else p for p in allowed_programs
-    ]
-
-    db_programs = session.exec(
-        select(Program).where(Program.code.in_(program_codes))
-    ).all()
-
-    rows = session.exec(
-        select(
-            Survey.survey_id,
-            Survey.program,
-            Program.campus,
-            Survey.semester,
-            Survey.school_year,
-            Survey.status,
-            func.count(Respondent.user_id).label("respondents_count"),
-            func.count(Respondent.submission_date).label("answers_count"),
-        )
-        .join(Program, Program.code == Survey.program, isouter=True)
-        .join(Respondent, Survey.survey_id == Respondent.survey_id, isouter=True)
-        .where(Survey.program.in_(program_codes))
-        .group_by(Survey.survey_id)
-        .order_by(Survey.survey_id.desc())
-    ).all()
-    db_programs = session.exec(select(Program)).all()
-    program_name_by_code = {p.code: p.name for p in db_programs}
-
-    submissions_rows = session.exec(
-        select(
-            Submission.survey_id,
-            func.count(Submission.submission_id).label("submissions_count"),
-        )
-        .group_by(Submission.survey_id)
-        .order_by(Submission.survey_id.desc())
-    ).all()
-
-    submissions_count = {r[0]:r[1] for r in submissions_rows}
-
-    surveys = [
-        {
-            "survey_id": r[0],
-            "program": r[1],
-            "program_name": program_name_by_code.get(r[1], r[1]),
-            "campus": r[2],
-            "semester": r[3],
-            "school_year": r[4],
-            "is_closed": (r[5] != 1),
-            "is_draft": (r[5] == 3),
-            "is_generating": (r[5] == 2),
-            "respondents_count": r[6],
-            "answers_count": r[7],
-            "submissions_count": submissions_count[r[0]] if r[0] in submissions_count.keys() else 0,
-        }
-        for r in rows
-    ]
-
-    available_school_years = sorted(
-        {s["school_year"] for s in surveys if s["school_year"]}, reverse=True
-    )
-    seen_codes: set = set()
-    available_programs = []
-    for s in surveys:
-        if s["program"] and s["program"] not in seen_codes:
-            seen_codes.add(s["program"])
-            available_programs.append({"code": s["program"], "name": s["program_name"]})
-    available_programs.sort(key=lambda p: p["name"])
-    surveys = filter_surveys(surveys, school_year, semester, program)
-
-    stats_by_survey = get_stats_by_survey(
-        session, surveys
-    )
-    avg_stats = get_avg_stats(session, surveys)
-
-    programs = [
-        {
-            "code": p.code,
-            "name": p.name,
-            "campus": p.campus,
-        }
-        for p in db_programs
-    ]
-
-    prompts = [
-        {"prompt_id": p.prompt_id, "description": p.description} for p in  session.exec(select(Prompt)).all()
-    ]
-
-    summary_rows = session.exec(select(Summary.survey_id,func.count(Summary.summary_id),func.count(Summary.summary_text),func.sum(case(
-   (
-       Summary.http_status == 0,0
-   ),
-   (
-       Summary.http_status == 200,0
-   ),
-   else_=1
-))).group_by(Summary.survey_id)).all()
-
-    summaries = { s[0]:
-         {"summaries_count": s[1], "summaries_done": s[2], "summaries_error": s[3]} for s in  summary_rows }
+    filters = SurveyFilters(school_year, semester, program)
+    board = survey_board(session, allowed_programs, filters)
 
     context = {
-        "user": user,
-        "surveys": surveys,
-        "stats_by_survey": stats_by_survey,
-        "avg_stats": avg_stats,
-        "available_school_years": available_school_years,
-        "available_programs": available_programs,
-        "selected_school_year": school_year or "",
-        "selected_semester": semester or "",
-        "selected_program": program or "",
-        "programs": programs,
+        **_board_context(user, board, filters),
+        "programs": board.programs,
         "allowed_programs":allowed_programs,
         "can_view_survey_students": True,
         "can_delete_survey": False,
         "can_update_survey_status": True,
         "can_duplicate_survey": False,
         "can_generate_summaries":True,
-        "prompts":prompts,
-        "summaries":summaries,
+        "prompts": board.prompts,
+        "summaries": board.summaries,
         "dashboard_navigation": get_dashboard_navigation(roles, "facilitator"),
     }
 
@@ -815,77 +408,8 @@ async def admin_dashboard(
     if not ("admin" in roles):
         return RedirectResponse(url="/")
 
-    rows = session.exec(
-        select(
-            Survey.survey_id,
-            Survey.program,
-            Survey.semester,
-            Survey.school_year,
-            Survey.status,
-            func.count(Respondent.user_id).label("respondents_count"),
-            func.count(Respondent.submission_date).label("answers_count"),
-        )
-        .join(Respondent, Survey.survey_id == Respondent.survey_id, isouter=True)
-        #        .where(Survey.program.in_(programs)) # Admin sees all
-        .group_by(Survey.survey_id)
-        .order_by(Survey.survey_id.desc())
-    ).all()
-
-    db_programs = session.exec(select(Program)).all()
-
-    programs = [
-        {"code": p.code, "name": p.name, "campus": p.campus} for p in db_programs
-    ]
-    campuses = sorted({p.campus for p in db_programs if p.campus})
-
-    program_name_by_code = {p.code: {"name":p.name,"campus":p.campus}  for p in db_programs}
-
-
-    submissions_rows = session.exec(
-        select(
-            Submission.survey_id,
-            func.count(Submission.submission_id).label("submissions_count"),
-        )
-        .group_by(Submission.survey_id)
-        .order_by(Submission.survey_id.desc())
-    ).all()
-
-    submissions_count = {r[0]:r[1] for r in submissions_rows}
-
-    surveys = [
-        {
-            "survey_id": r[0],
-            "program": r[1],
-            "program_name": program_name_by_code[r[1]]["name"] if r[1] in program_name_by_code.keys() else r[1],
-            "campus" : program_name_by_code[r[1]]["campus"] if r[1] in program_name_by_code.keys() else "Campus not found",
-            "semester": r[2],
-            "school_year": r[3],
-            "is_closed": (r[4] != 1),
-            "is_draft": (r[4] == 3),
-            "is_generating": (r[4] == 2),
-            "respondents_count": r[5],
-            "answers_count": r[6],
-            "submissions_count": submissions_count[r[0]] if r[0] in submissions_count.keys() else 0,
-        }
-        for r in rows
-    ]
-
-    available_school_years = sorted(
-        {s["school_year"] for s in surveys if s["school_year"]}, reverse=True
-    )
-    seen_codes: set = set()
-    available_programs = []
-    for s in surveys:
-        if s["program"] and s["program"] not in seen_codes:
-            seen_codes.add(s["program"])
-            available_programs.append({"code": s["program"], "name": s["program_name"]})
-    available_programs.sort(key=lambda p: p["name"])
-    surveys = filter_surveys(surveys, school_year, semester, program)
-
-    stats_by_survey = get_stats_by_survey(
-        session, surveys
-    )
-    avg_stats = get_avg_stats(session, surveys)
+    filters = SurveyFilters(school_year, semester, program)
+    board = survey_board(session, None, filters)
 
     db_users = session.exec(
         select(User, func.group_concat(Role.role))
@@ -903,44 +427,18 @@ async def admin_dashboard(
         for u in db_users
     ]
 
-
-    prompts = [
-        {"prompt_id": p.prompt_id, "description": p.description} for p in  session.exec(select(Prompt)).all()
-    ]
-
-    summary_rows = session.exec(select(Summary.survey_id,func.count(Summary.summary_id),func.count(Summary.summary_text),func.sum(case(
-    (
-        Summary.http_status == 0,0
-    ),
-    (
-        Summary.http_status == 200,0
-    ),
-    else_=1
-    ))).group_by(Summary.survey_id)).all()
-
-    summaries = { s[0]:
-         {"summaries_count": s[1], "summaries_done": s[2], "summaries_error": s[3]} for s in  summary_rows }
-
     context = {
-        "user": user,
-        "surveys": surveys,
-        "stats_by_survey": stats_by_survey,
-        "avg_stats": avg_stats,
-        "available_school_years": available_school_years,
-        "available_programs": available_programs,
-        "selected_school_year": school_year or "",
-        "selected_semester": semester or "",
-        "selected_program": program or "",
-        "programs": programs,
-        "campuses": campuses,
+        **_board_context(user, board, filters),
+        "programs": board.programs,
+        "campuses": board.campuses,
         "users": users,
         "can_view_survey_students": True,
         "can_delete_survey": True,
         "can_update_survey_status": True,
         "can_duplicate_survey": True,
         "can_generate_summaries":True,
-        "prompts":prompts,
-        "summaries":summaries,
+        "prompts": board.prompts,
+        "summaries": board.summaries,
         "dashboard_navigation": get_dashboard_navigation(roles, "admin"),
     }
     return templates.TemplateResponse(

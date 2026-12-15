@@ -8,7 +8,8 @@ les modules dédiés :
 - `oceens.routers` : les routes, découpées par domaine ;
 - `oceens.core.security` : authentification, rôles et périmètres ;
 - `oceens.core.dependencies` : `templates` et `logger` partagés ;
-- `oceens.services.helpers` : navigation, statistiques, filtres, tri ;
+- `oceens.dashboards` : données affichées par les dashboards ;
+- `oceens.services.helpers` : navigation, préremplissage, suppression, tri ;
 - `oceens.services` : agrégations, export CSV, coûts ;
 - `oceens.llm` : client des fournisseurs LLM ;
 - `oceens.production_signals` : erreurs et logs envoyés à PostHog.
