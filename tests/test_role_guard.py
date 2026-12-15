@@ -1,9 +1,3 @@
-"""Contrôle de rôle des routes qui modifient les rôles, les sondages et les synthèses.
-
-Chaque test passe par la route HTTP, sur une base SQLite jetable.
-Le TestClient de Starlette demande le paquet `httpx2`, dans le groupe `dev` de pyproject.toml.
-"""
-
 import base64
 import json
 
@@ -23,7 +17,6 @@ STUDENT = "student@epfedu.fr"
 STUDENT_ID = 3
 SURVEY_ID = 1
 
-# (méthode, chemin, corps de la requête)
 GUARDED_ROUTES = [
     pytest.param(
         "PUT", f"/api/users/{STUDENT_ID}/role", {"json": {"roles": ["facilitator:INFO"]}},
@@ -72,20 +65,17 @@ def client(engine):
             yield session
 
     app.dependency_overrides[get_session] = test_session
-    # https : le cookie de session est marqué « Secure »
     yield TestClient(app, base_url="https://testserver", follow_redirects=False)
     app.dependency_overrides.clear()
 
 
 def sign_in(client, email):
-    """Pose le cookie de session que le login Microsoft aurait créé."""
     data = base64.b64encode(json.dumps({"user": {"email": email}}).encode())
     signer = itsdangerous.TimestampSigner(sign_in_settings.secret_key)
     client.cookies.set("session", signer.sign(data).decode())
 
 
 def dump(engine):
-    """Contenu complet de la base, pour vérifier qu'une requête n'y change rien."""
     connection = engine.raw_connection()
     try:
         return list(connection.driver_connection.iterdump())
@@ -103,7 +93,6 @@ def test_refused_without_an_allowed_role(client, engine, method, path, body, ema
     response = client.request(method, path, **body)
 
     assert response.status_code == 403
-    # Le refus vient du contrôle de rôle, pas du contrôle de formation qui le suit.
     assert response.json()["error"].startswith("Accès refusé.")
     assert dump(engine) == before
 

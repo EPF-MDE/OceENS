@@ -1,5 +1,3 @@
-"""Administration des modeles de sondage."""
-
 from typing import Optional
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -11,10 +9,6 @@ from oceens.core.security import signed_in_user
 api_router = APIRouter(tags=["API"], prefix="/api")
 backend_router = APIRouter(tags=["Backend"], prefix="/backend")
 
-# Comme ailleurs, chaque route commence par le même contrôle admin
-# (signed_in_user, puis "admin" dans les rôles).
-
-# Le statut et le texte de chaque refus du paquet survey_templates.
 _REFUSALS = {
     "unknown_template": (404, "Template introuvable."),
     "template_active": (409, "Désactivez le template avant de le modifier."),
@@ -30,7 +24,6 @@ def _refused(refusal: survey_templates.TemplateError) -> JSONResponse:
     return JSONResponse({"error": message}, status_code=status)
 
 
-# ┌─ Page : Gestion des templates (admin only) ─────────────────────────┐
 @backend_router.get("/templates", response_class=HTMLResponse)
 def backend_templates_page(request: Request, session: SessionDep):
     """Page d'admin listant les templates avec leurs sections/questions/sondages."""
@@ -51,10 +44,8 @@ def backend_templates_page(request: Request, session: SessionDep):
             "error": request.query_params.get("error"),
         },
     )
-# └────────────────────────────────────────────────────────────────────┘
 
 
-# ┌─ API : CRUD Templates (admin only) ─────────────────────────────────┐
 @api_router.post("/templates")
 def create_template(
     request: Request,
@@ -143,7 +134,6 @@ def toggle_template_active(request: Request, template_id: int, session: SessionD
     except Exception:
         return JSONResponse({"error": "Erreur lors de la mise à jour."}, status_code=500)
 
-    # 0 ou 1, comme en base, et non false ou true.
     return JSONResponse({"ok": True, "active": int(active)})
 
 
@@ -165,5 +155,3 @@ def duplicate_template(request: Request, template_id: int, session: SessionDep):
         return JSONResponse({"error": "Erreur lors de la duplication."}, status_code=500)
 
     return JSONResponse({"ok": True, "template_id": copy_id})
-
-# └────────────────────────────────────────────────────────────────────┘

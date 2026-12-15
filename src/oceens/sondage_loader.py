@@ -1,11 +1,3 @@
-"""Chargement d'un sondage complet en mémoire, pour l'export CSV.
-
-Assemble en un seul objet `FullSurvey` (structure de dataclasses) toute la
-hiérarchie d'un sondage : modules, sections, questions, options et réponses.
-Cet objet sait ensuite s'aplatir en lignes de tableau (une par réponse) via
-`to_flat_dataframe_records()`, consommées par `oceens.services.export_csv`.
-"""
-
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
@@ -16,7 +8,6 @@ from oceens.models import Answer, Module, Option, Program, Question, Section, Su
 
 
 def clean_mojibake(text: Any) -> str:
-    """Repair the most common UTF-8-as-Latin-1 decoding error."""
     if not isinstance(text, str):
         return str(text) if text is not None else ""
     try:
@@ -25,12 +16,8 @@ def clean_mojibake(text: Any) -> str:
         return text
 
 
-# Les dataclasses ci-dessous forment la structure en arbre du sondage chargé :
-# FullSurvey → SectionData → QuestionData → (OptionData, AnswerData).
-
 @dataclass
 class OptionData:
-    """Une option de réponse (libellé bilingue + indicateur positif)."""
     option_id: int
     text_fr: str
     text_en: str
@@ -91,11 +78,6 @@ class FullSurvey:
     sections: List[SectionData] = field(default_factory=list)
 
     def to_flat_dataframe_records(self) -> List[Dict[str, Any]]:
-        """Aplatit l'arbre du sondage en une liste de lignes (une par réponse).
-
-        Parcourt sections → questions → réponses et produit un dict plat par
-        réponse, prêt à devenir une ligne de DataFrame/CSV.
-        """
         records: List[Dict[str, Any]] = []
         for section in self.sections:
             for question in section.questions:
@@ -127,7 +109,6 @@ class FullSurvey:
 
 
 def load_sondage_complet(survey_id: int) -> FullSurvey:
-    """Load one survey using the post-migration schema with globally unique IDs."""
     with Session(engine) as session:
         survey_row = session.exec(
             select(Survey).where(Survey.survey_id == survey_id)

@@ -1,16 +1,3 @@
-"""Peuplement initial de la base de données (seed).
-
-Ce module remplit la base avec des données de départ. Sont toujours seedées, de
-façon idempotente, les données de référence dont l'application a besoin pour
-fonctionner : les filières (synchronisées depuis un CSV), le fournisseur LLM
-par défaut, le taux de change et la grille tarifaire. Le jeu de données de
-démonstration (utilisateurs, rôles, sondages, réponses...) n'est inséré QUE si
-la base est vide : les rôles seedés sont des droits sur de vrais programmes,
-qu'on ne distribue pas à une base déjà en service.
-
-Point d'entrée : `seed_all_if_necessary()`, appelé au démarrage de l'app.
-"""
-
 from sqlmodel import Session, delete, select
 import logging
 import os
@@ -67,21 +54,6 @@ ADDITIONAL_STUDENT_USERS = [
 ]
 
 
-# Utilisateurs à rôle unique : (user_id, mail, rôle). Chacun porte exactement
-# un rôle scopé, ce que ne fait aucun autre utilisateur du jeu de démonstration
-# — 1 et 6 cumulent `admin` avec leur rôle métier, si bien qu'on ne pourrait
-# pas se connecter en simple animateur, responsable de programme ou direction
-# de campus. Les périmètres reprennent ceux des sondages seedés
-# (SEEDED_SURVEYS) : chacun voit des données dès sa première connexion. Le
-# campus est celui du sondage fermé, seul type de sondage qu'affiche le
-# dashboard d'une direction de campus.
-#
-# Ce sont des données de démonstration, au même titre que les sondages : un
-# rôle scopé est un droit sur de vrais programmes, et l'insérer dans une base
-# déjà peuplée reviendrait à accorder ce droit à qui se connecte avec ce mail.
-# Ils ne sont donc seedés que sur une base vide, par `seed_users` (le mail) et
-# `seed_roles` (le rôle), comme le reste de la démo — d'où des identifiants
-# fixes, qui suivent le dernier du jeu de démo (ADDITIONAL_STUDENT_USERS, 22).
 SINGLE_ROLE_USERS = [
     (23, "oceens.facilitator@epf.fr", "facilitator:MDAI5"),
     (24, "oceens.program.manager@epf.fr", "program_manager:MDAI5"),
@@ -89,7 +61,6 @@ SINGLE_ROLE_USERS = [
 ]
 
 
-# submission_id, user_id, created_at
 SEEDED_SUBMISSIONS = [
     (1, 1, "2026-06-30 16:24:04"),
     (2, 2, "2026-06-30 16:27:04"),
@@ -131,17 +102,12 @@ SEEDED_SURVEYS = [
         "program": "MDID5",
         "campus": "Troyes",
         "answers_file": "seed_answers_survey_4.csv",
-        # Fermé (0), là où les autres sont ouverts (1) : le dashboard d'une
-        # direction de campus n'affiche que les sondages fermés ayant des
-        # répondants, et resterait vide sans un sondage dans cet état.
         "status": 0,
     },
 ]
 
 
 def seed_users(session: Session):
-    """Remplit la table users."""
-
     user_data = [
         (1, "antoine.gademer@epf.fr"),
         (2, "bob.leponge@epfedu.fr"),
@@ -158,13 +124,11 @@ def seed_users(session: Session):
         user = User(user_id=u_data[0], mail=u_data[1])
         session.merge(
             user
-        )  # Utilisation de merge pour éviter les erreurs si l'ID existe déjà
+        )
     session.commit()
 
 
 def seed_roles(session: Session):
-    """Remplit la table roles."""
-
     role_data = [
         (1, "admin"),
         (1, "program_manager:MDAI5"),
@@ -178,12 +142,11 @@ def seed_roles(session: Session):
         role = Role(user_id=r_data[0], role=r_data[1])
         session.merge(
             role
-        )  # Utilisation de merge pour éviter les erreurs si l'ID existe déjà
+        )
     session.commit()
 
 
 def seed_templates(session: Session):
-    """Remplit la table templates."""
     templates_data = [
         {"template_id": 1, "name": "Sondage_Semestriel_2025", "user_id": 1, "active": True},
         {"template_id": 2, "name": "Sondage_Court",            "user_id": 1, "active": True},
@@ -195,21 +158,17 @@ def seed_templates(session: Session):
 
 
 def seed_sections(session: Session):
-    """Remplit la table sections."""
     sections_data = [
-        # ── Template 1 : Sondage_Semestriel_2025 ─────────────────────────
         {"template_id": 1, "section_id": 1, "name": "Campus",             "order": 1, "section_type": "C"},
         {"template_id": 1, "section_id": 2, "name": "Formation",          "order": 2, "section_type": "P"},
         {"template_id": 1, "section_id": 3, "name": "Module / Enseignant","order": 3, "section_type": "ME"},
         {"template_id": 1, "section_id": 4, "name": "Recommandation",     "order": 4, "section_type": "R"},
 
-        # ── Template 2 : Sondage_Court (version allégée) ─────────────────
         {"template_id": 2, "section_id": 5, "name": "Campus",             "order": 1, "section_type": "C"},
         {"template_id": 2, "section_id": 6, "name": "Formation",          "order": 2, "section_type": "P"},
         {"template_id": 2, "section_id": 7, "name": "Module / Enseignant","order": 3, "section_type": "ME"},
         {"template_id": 2, "section_id": 8, "name": "Recommandation",     "order": 4, "section_type": "R"},
 
-        # ── Template 3 : Évaluation_Pédagogique (modules uniquement) ─────
         {"template_id": 3, "section_id": 9,  "name": "Module / Enseignant","order": 1, "section_type": "ME"},
         {"template_id": 3, "section_id": 10, "name": "Recommandation",     "order": 2, "section_type": "R"},
     ]
@@ -219,7 +178,6 @@ def seed_sections(session: Session):
 
 
 def seed_questions(session: Session):
-    """Remplit la table questions."""
     questions_data = [
         (
             1,
@@ -359,8 +317,6 @@ def seed_questions(session: Session):
         ),
     ]
 
-    # ── Template 2 : Sondage_Court ───────────────────────────────────────
-    # section_id 5 (C) : 2 questions
     questions_data += [
         (5, "QCU_Satisfaction",  "FR_EN",
          "Comment évaluez-vous votre satisfaction globale vis-à-vis de la vie sur le campus ?",
@@ -369,7 +325,6 @@ def seed_questions(session: Session):
          "Avez-vous des suggestions pour améliorer la vie sur le campus ?",
          "Do you have any suggestions to improve campus life?", True),
 
-    # section_id 6 (P) : 2 questions
         (6, "QCU_Satisfaction",  "FR_EN",
          "Comment évaluez-vous votre satisfaction globale vis-à-vis de votre formation ce semestre ?",
          "How would you rate your overall satisfaction with your program this semester?", False),
@@ -377,7 +332,6 @@ def seed_questions(session: Session):
          "Qu'est-ce qui vous a le plus marqué dans votre formation ce semestre ? (positif ou négatif)",
          "What stood out the most to you about your program this semester? (positive or negative)", True),
 
-    # section_id 7 (ME) : 3 questions
         (7, "QCU_Attendance",   "FR_EN",
          "Avez-vous suivi ce module ?",
          "Did you attend this module?", False),
@@ -388,14 +342,11 @@ def seed_questions(session: Session):
          "Un commentaire libre sur ce module ou cet(te) enseignant(e) ?",
          "Any free comment about this module or teacher?", True),
 
-    # section_id 8 (R) : 1 question
         (8, "NPS", "FR_EN",
          "Recommanderiez-vous cette formation à un ami ou un collègue ?",
          "Would you recommend this program to a friend or colleague?", False),
     ]
 
-    # ── Template 3 : Évaluation_Pédagogique ──────────────────────────────
-    # section_id 9 (ME) : 5 questions
     questions_data += [
         (9, "QCU_Attendance",      "FR_EN",
          "Avez-vous participé à ce module ?",
@@ -413,7 +364,6 @@ def seed_questions(session: Session):
          "Quelles améliorations suggèreriez-vous pour ce module ?",
          "What improvements would you suggest for this module?", True),
 
-    # section_id 10 (R) : 1 question
         (10, "NPS", "FR_EN",
          "Dans quelle mesure recommanderiez-vous cette formation à quelqu'un de votre entourage ?",
          "To what extent would you recommend this program to someone you know?", False),
@@ -434,7 +384,6 @@ def seed_questions(session: Session):
 
 
 def seed_options(session: Session):
-    """Remplit la table options."""
     options_data = [
         (1, "Totalement satisfait", "Totally satisfied", 1),
         (1, "Très satisfait", "Very satisfied", 1),
@@ -542,15 +491,12 @@ def seed_options(session: Session):
     ]
     OUI_NON = [("Oui", "Yes", 1), ("Non", "No", 0)]
 
-    # Template 2 — question IDs 18 (QCU_Sat campus), 20 (QCU_Sat formation),
-    #              22 (Attendance), 23 (QCU_Sat module)
     for qid in (18, 20, 23):
         for fr, en, pos in SATISFACTION:
             options_data.append((qid, fr, en, pos))
     for fr, en, pos in OUI_NON:
         options_data.append((22, fr, en, pos))
 
-    # Template 3 — question IDs 26 (Attendance), 27 (QCU_Sat), 28 (QCM_Insatisfaction)
     for fr, en, pos in OUI_NON:
         options_data.append((26, fr, en, pos))
     for fr, en, pos in SATISFACTION:
@@ -577,11 +523,6 @@ def seed_options(session: Session):
 
 
 def _normalize_header(value: str) -> str:
-    """Normalise un en-tête de colonne CSV pour comparaison robuste.
-
-    Minuscules, accents retirés, espaces → underscores. Permet de retrouver une
-    colonne quelle que soit sa casse ou son accentuation ("Numéro" == "numero").
-    """
     return (
         (value or "")
         .strip()
@@ -595,15 +536,8 @@ def _normalize_header(value: str) -> str:
 
 
 def _get_csv_value(row: dict, *possible_names: str) -> str:
-    """Récupère une valeur de ligne CSV en tolérant les variantes d'en-tête.
-
-    Essaie plusieurs noms de colonne possibles (après normalisation) et renvoie
-    la première valeur trouvée, ou "" si aucune ne correspond.
-    """
-    # Réindexer la ligne avec des clés normalisées
     normalized_row = {_normalize_header(key): value for key, value in row.items()}
 
-    # Tester chaque nom candidat jusqu'à en trouver un présent
     for name in possible_names:
         key = _normalize_header(name)
         if key in normalized_row:
@@ -613,9 +547,6 @@ def _get_csv_value(row: dict, *possible_names: str) -> str:
 
 
 def seed_programs(session: Session):
-    """Remplit la table programs depuis seed_data/Program_list.csv."""
-
-    # Clean table first
     session.exec(delete(Program))
 
     csv_path = DATA_DIR / "Program_list.csv"
@@ -665,7 +596,6 @@ def seed_programs(session: Session):
 
 
 def seed_surveys(session: Session):
-    """Remplit la table surveys."""
     for survey_data in SEEDED_SURVEYS:
         program = session.get(Program, survey_data["program"])
         if program is None or program.campus != survey_data["campus"]:
@@ -688,11 +618,6 @@ def seed_surveys(session: Session):
 
 
 def seed_modules(session: Session):
-    """Remplit la table modules.
-
-    Chaque tuple : (module_id, name, teacher, ue, <inutilisé, ancien flag UE
-    optionnelle>, one_teacher_in_list, template_id, <inutilisé>).
-    """
     modules_data = [
         (
             1,
@@ -913,8 +838,6 @@ def seed_modules(session: Session):
 
 
 def seed_respondents(session: Session):
-    """Remplit la table respondents."""
-
     for survey_data in SEEDED_SURVEYS:
         for _submission_id, user_id, created_at in SEEDED_SUBMISSIONS:
             respondent = Respondent(
@@ -927,8 +850,6 @@ def seed_respondents(session: Session):
 
 
 def seed_submissions(session: Session):
-    """Remplit la table submissions."""
-
     submissions_per_survey = len(SEEDED_SUBMISSIONS)
     for survey_data in SEEDED_SURVEYS:
         submission_offset = (
@@ -951,8 +872,6 @@ STAT_COLOR_THRESHOLDS = {
 }
 
 def seed_stats(session: Session):
-    """Remplit la table stats."""
-
     for stat in STAT_COLOR_THRESHOLDS:
         stats = Stat(
             name=stat,
@@ -969,8 +888,6 @@ def seed_stats(session: Session):
 
 
 def seed_answers(session: Session):
-    """Remplit la table answers."""
-
     for survey_data in SEEDED_SURVEYS:
         csv_path = DATA_DIR / survey_data["answers_file"]
 
@@ -980,7 +897,7 @@ def seed_answers(session: Session):
 
         with csv_path.open("r", encoding="utf-8-sig", newline="") as csv_file:
             reader = csv.reader(csv_file, delimiter=";")
-            next(reader, None)  # skip the headers
+            next(reader, None)
             for r_data in reader:
                 answer = Answer(
                     submission_id=int(r_data[0]),
@@ -999,26 +916,10 @@ DEFAULT_PROVIDER_NAME = "Ollama EPF"
 
 
 def _setting(name, default):
-    """Valeur de la variable d'environnement `name`, `default` si absente ou vide."""
     return os.environ.get(name, "").strip() or default
 
 
 def seed_llm_providers(session: Session):
-    """Crée le fournisseur LLM par défaut s'il n'existe pas.
-
-    Le déploiement le décrit par quatre variables d'environnement
-    (`DEFAULT_PROVIDER_*`, voir `.env.example`) ; chacune, absente ou vide,
-    garde la valeur historique : le LLM de l'école (locallm). Aucun de ces
-    noms ne commence par `LLM_` ni ne finit par `_API_KEY` : un fournisseur ne
-    peut pas lire l'une de ces variables comme sa clé.
-
-    Relançable sans doublon : la présence est testée sur `name`, qui sert de
-    clé fonctionnelle. Une ligne existante n'est jamais modifiée, même si les
-    variables ont changé : un administrateur a pu la corriger à la main.
-    Aucune clé d'API n'est écrite ici, uniquement le nom de la variable
-    d'environnement qui la porte.
-    """
-
     existing = session.exec(
         select(LLMProvider).where(LLMProvider.name == DEFAULT_PROVIDER_NAME)
     ).first()
@@ -1040,39 +941,16 @@ def seed_llm_providers(session: Session):
     session.commit()
 
 
-# Tarifs de départ. Format :
-#   (modèle, forfait_min, forfait_max, prix_entrée_Mtok, prix_sortie_Mtok, note)
-#
-# Le forfait est par génération ; les prix au token sont par million. Les deux
-# s'additionnent. **Tous les montants sont en euros.**
-#
-# Le LLM de l'école n'est pas gratuit : auto-hébergé ne veut pas dire sans
-# coût. GPU, électricité et amortissement du serveur reviennent à 2 à 5
-# centimes par synthèse, tout inclus — d'où un forfait en fourchette plutôt
-# qu'un prix au token.
-#
-# Les tarifs Anthropic sont publiés en dollars par million de tokens : ils sont
-# convertis ici une fois, au taux par défaut. À revérifier en administration —
-# le taux comme la grille bougent.
-#
-# Les autres fournisseurs (OpenAI, Mistral, Groq…) sont laissés à saisir dans
-# `/backend/llm/prices` : inventer un tarif afficherait un montant faux avec
-# l'autorité d'un montant réel.
-#
-# `provider_id` reste NULL : ces tarifs valent pour le nom de modèle quel que
-# soit l'endpoint qui le sert.
 _ANTHROPIC_USD_PER_MTOK = (
     ("claude-opus-5", 5.00, 25.00),
     ("claude-sonnet-5", 3.00, 15.00),
     ("claude-haiku-4-5", 1.00, 5.00),
 )
 
-# Coût « tout inclus » d'une génération sur le serveur auto-hébergé de l'école.
 EPF_FLAT_COST_EUR = (0.02, 0.05)
 
 
 def default_model_prices(usd_to_eur=DEFAULT_USD_TO_EUR):
-    """Construit la grille de départ, en euros, pour un taux donné."""
     prices = [
         (
             "gemma4:26b",
@@ -1098,14 +976,6 @@ def default_model_prices(usd_to_eur=DEFAULT_USD_TO_EUR):
 
 
 def seed_model_prices(session: Session):
-    """Insère les tarifs connus, sans écraser ceux déjà saisis.
-
-    Relançable : la présence est testée sur le couple (modèle, fournisseur
-    générique). Un tarif corrigé à la main en administration n'est donc jamais
-    réécrit au redémarrage suivant.
-    """
-    # Le taux enregistré prime : si l'administrateur l'a ajusté, un modèle
-    # ajouté plus tard doit être converti au même taux que les autres.
     usd_to_eur = get_usd_to_eur(session)
 
     for model, flat_min, flat_max, price_in, price_out, note in default_model_prices(
@@ -1136,7 +1006,6 @@ def seed_model_prices(session: Session):
 
 
 def seed_settings(session: Session):
-    """Enregistre le taux de change par défaut s'il n'existe pas encore."""
     if session.get(Setting, USD_TO_EUR_KEY) is None:
         set_setting(
             session,
@@ -1147,12 +1016,6 @@ def seed_settings(session: Session):
 
 
 def seed_prompts(session: Session):
-    """Remplit la table prompts.
-
-    Le prompt ne nomme aucun modèle : la synthèse prend alors celui du
-    fournisseur, que `seed_llm_providers` lit dans `DEFAULT_PROVIDER_MODEL`.
-    """
-
     prompt = Prompt(
         description="Phrases représentatives (positives et négatives)",
         model=None,
@@ -1168,36 +1031,20 @@ Réponses : ```{ANSWERS}```
     )
     session.merge(
         prompt
-    )  # Utilisation de merge pour éviter les erreurs si l'ID existe déjà
+    )
     session.commit()
 
 
 def seed_all_if_necessary():
-    """Point d'entrée du seed, appelé au démarrage de l'application.
-
-    Toujours exécuté : synchro des filières, du fournisseur LLM par défaut, du
-    taux de change et de la grille tarifaire (idempotents). Le jeu de données
-    de démo n'est inséré que si la base est vide (test: présence d'au moins un
-    utilisateur).
-    """
     with Session(engine) as session:
-        # Toujours synchroniser les programmes depuis le CSV
         seed_programs(session)
 
-        # Toujours garantir la présence du fournisseur LLM par défaut : les
-        # bases déjà déployées doivent l'obtenir sans repasser par un seed
-        # complet. La fonction est idempotente.
         seed_llm_providers(session)
 
-        # Le taux de change avant la grille : `seed_model_prices` le lit pour
-        # convertir les tarifs publiés en dollars.
         seed_settings(session)
 
-        # Idem pour la grille tarifaire : les bases déjà déployées doivent
-        # obtenir les tarifs connus sans repasser par un seed complet.
         seed_model_prices(session)
 
-        # Seeder le reste uniquement si la base est vide
         database_is_empty = session.query(User).first() is None
 
         if database_is_empty:

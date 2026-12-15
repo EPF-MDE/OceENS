@@ -1,23 +1,3 @@
-"""Daemon de génération des synthèses de verbatims par LLM.
-
-Processus séparé de l'application web. Les deux moitiés ne communiquent que
-par la table `summaries`, qui sert de file d'attente :
-
-- l'application y dépose des lignes à `http_status = 0` lorsqu'un responsable
-  demande la génération des synthèses d'un sondage ;
-- ce daemon les consomme une par une et y réécrit le résultat.
-
-`http_status` porte donc à la fois l'état de file et le résultat : `0` reste à
-traiter, `200` est fait, toute autre valeur est un échec conservé pour le
-diagnostic. Le daemon ne modifie jamais `Survey.status`.
-
-Le dialogue HTTP avec le modèle est délégué à `oceens.llm` : ce
-fichier ne connaît ni URL, ni format de payload, ni fournisseur particulier.
-
-À lancer à la main uniquement : il boucle, écrit en base et contacte un
-service externe.
-"""
-
 import atexit
 import logging
 import signal
@@ -46,44 +26,25 @@ load_dotenv()
 
 logger = logging.getLogger("uvicorn.error")
 
-# Le nom du daemon, dans ses logs (`service.name`) comme dans Error tracking,
-# où c'est l'identité (`distinct_id`) de tout ce qu'il envoie : il ne travaille
-# pour aucun utilisateur connecté, et n'en invente pas.
 DAEMON_NAME = "oceens-summaries"
 
 
-# Intervalle d'attente quand la file est vide.
 POLL_INTERVAL_SECONDS = 30
 
 REQUEST_TIMEOUT_SECONDS = 120
 
-# Fournisseur utilisé par les prompts antérieurs à la configuration
-# multi-fournisseur (`Prompt.provider_id` à NULL).
 DEFAULT_PROVIDER_NAME = "Ollama EPF"
 
-# Codes réécrits dans `Summary.http_status` pour les échecs qui ne viennent pas
-# d'une réponse HTTP du fournisseur.
 STATUS_MODEL_NOT_FOUND = 404
 STATUS_TIMEOUT = 504
 STATUS_CONFIG_ERROR = 500
 
 
 class ProviderError(Exception):
-    """Réponse en erreur d'un fournisseur LLM.
-
-    `ask_model()` la rend comme une réponse, sans lever : le daemon la classe
-    et la range dans la ligne. Ce n'en est pas moins une erreur, signalée sous
-    cette forme à Error tracking.
-    """
+    pass
 
 
 def signal_handler(signal_number, frame):
-    """Arrête proprement le daemon sur Ctrl+C (SIGINT) ou SIGTERM.
-
-    `sys.exit` passe par atexit, qui envoie les derniers signaux de
-    production. Sans handler, SIGTERM (celui que l'application envoie à son
-    arrêt) tuerait le processus sans les envoyer.
-    """
     logger.info("Arrêt du daemon de synthèses.")
     sys.exit(0)
 
@@ -93,11 +54,6 @@ signal.signal(signal.SIGTERM, signal_handler)
 
 
 def get_provider(session, prompt_row):
-    """Retourne le fournisseur d'un prompt, ou le fournisseur par défaut.
-
-    Un `provider_id` à NULL correspond aux prompts créés avant la
-    configuration multi-fournisseur : ils restent routés vers Ollama EPF.
-    """
     if prompt_row.provider_id:
         provider = session.get(LLMProvider, prompt_row.provider_id)
         if provider:
@@ -121,16 +77,6 @@ def finish_summary(
     metadata_text=None,
     metadata=None,
 ):
-    """Écrit le résultat d'une synthèse et la sort de la file d'attente.
-
-    Toute sortie de `process_summary()` passe par ici : une ligne dont le
-    traitement échoue doit quand même quitter l'état `0`, sinon le daemon la
-    reprend indéfiniment et la file n'avance plus.
-
-    `metadata` porte les compteurs de tokens du fournisseur. Ils sont recopiés
-    en colonnes dédiées : c'est la seule occasion de les capturer, l'API ne
-    permet pas de les redemander après coup.
-    """
     summary_row.summary_text = summary_text
     summary_row.metadata_text = metadata_text
     summary_row.http_status = status
@@ -145,12 +91,6 @@ def finish_summary(
 
 
 def load_verbatims(session, summary_row):
-    """Charge les réponses ouvertes couvertes par cette synthèse.
-
-    Quand `module_id` est renseigné, la synthèse porte sur un couple
-    module/enseignant précis (sections `ME`) ; sinon elle porte sur toute la
-    question du sondage.
-    """
     query = (
         select(Answer.value)
         .join(Submission, Submission.submission_id == Answer.submission_id)
@@ -166,17 +106,10 @@ def load_verbatims(session, summary_row):
             Answer.teacher == summary_row.teacher,
         )
 
-    # `Answer.value` est nullable : une réponse vide ferait échouer le join.
     return [value for value in session.exec(query).all() if value]
 
 
 def process_summary(session, summary_row, http_session, md, checked_models, signals):
-    """Traite une ligne de la file. Retourne toujours après l'avoir sortie de l'état 0.
-
-    Chaque échec rattrapé auprès du fournisseur part aussi dans Error
-    tracking par `signals.report()` : rattrapé, il n'y arriverait pas seul.
-    """
-
     prompt_row = session.get(Prompt, summary_row.prompt_id)
     if not prompt_row:
         logger.warning(
@@ -205,9 +138,6 @@ def process_summary(session, summary_row, http_session, md, checked_models, sign
 
     model = prompt_row.model or provider.default_model
 
-    # Vérification du modèle, mise en cache par (fournisseur, modèle) : un
-    # fournisseur en panne ne doit pas faire échouer les lignes qui visent un
-    # autre fournisseur.
     cache_key = (provider.provider_id, model)
     if cache_key not in checked_models:
         try:
@@ -215,7 +145,6 @@ def process_summary(session, summary_row, http_session, md, checked_models, sign
                 provider, model, session=http_session
             )
         except (LLMConfigError, RequestException) as error:
-            # Non mémorisé : la panne peut être transitoire.
             logger.exception(
                 "Vérification du modèle %s impossible chez %s", model, provider.name
             )
@@ -226,8 +155,6 @@ def process_summary(session, summary_row, http_session, md, checked_models, sign
             return
 
     if not checked_models[cache_key]:
-        # Historiquement le daemon s'arrêtait ici (`exit(1)`). Un seul prompt
-        # mal configuré bloquait alors toute la file.
         logger.warning(
             "Modèle %s indisponible chez %s : synthèse %s marquée en échec",
             model,
@@ -253,7 +180,6 @@ def process_summary(session, summary_row, http_session, md, checked_models, sign
         )
         return
 
-    # `{ANSWERS}` est contractuel : tous les prompts en base l'utilisent.
     full_prompt = prompt_row.prompt_text.replace("{ANSWERS}", "|".join(verbatims))
 
     logger.info(
@@ -288,10 +214,6 @@ def process_summary(session, summary_row, http_session, md, checked_models, sign
         return
 
     if not answer:
-        # Le JSON brut du fournisseur part dans les logs, pour le diagnostic ;
-        # la base reçoit la version lisible, qui dit quoi corriger (crédit
-        # épuisé, débit dépassé, clé refusée…).
-        # Le détail du fournisseur reste dans la synthèse : il peut citer le prompt.
         error = ProviderError(
             f"fournisseur {provider.name}, modèle {model}, HTTP {status_code}, "
             f"erreur {classify_error(status_code, metadata)}"
@@ -325,18 +247,12 @@ def process_summary(session, summary_row, http_session, md, checked_models, sign
 
 
 def work_on_summary(session, summary_row, http_session, md, checked_models, signals):
-    """Traite une ligne de la file, quoi qu'il arrive pendant son traitement."""
     try:
-        # Ce que le daemon signale pendant ce travail porte le sondage : ses
-        # erreurs se comptent en sondages touchés. Une exception inattendue
-        # sort de ce contexte capturée, avant le filet de sécurité.
         with signals.work_context(survey_id=summary_row.survey_id):
             process_summary(
                 session, summary_row, http_session, md, checked_models, signals
             )
     except Exception:
-        # Filet de sécurité : une exception inattendue ne doit ni arrêter le
-        # daemon, ni laisser la ligne bloquée à 0.
         logger.exception(
             "Erreur inattendue sur la synthèse %s", summary_row.summary_id
         )
@@ -350,36 +266,20 @@ def work_on_summary(session, summary_row, http_session, md, checked_models, sign
 
 
 def main():
-    """Point d'entrée du daemon : branche les signaux de production, puis `run()`."""
     logging.basicConfig(
         level=logging.INFO,
         format="%(levelname)s:     %(message)s",
     )
-    # Après basicConfig, comme dans l'application après la configuration
-    # d'uvicorn : le handler de logs s'ajoute à celle du processus. L'arrêt
-    # passe par atexit et non par un `finally` : les envois partent après la
-    # sortie de `main()`, une fois l'exception qui tue le daemon capturée.
     signals = production_signals.start(DAEMON_NAME)
     atexit.register(signals.shutdown)
-    # Une exception qui tue le daemon sort de ce contexte capturée sous son
-    # nom ; `sys.excepthook` la sait déjà capturée et ne l'envoie pas une
-    # seconde fois, sous une identité aléatoire.
     with signals.process_context(DAEMON_NAME):
         run(signals)
 
 
 def run(signals):
-    """Boucle principale du daemon : dépile la file `summaries` en continu.
-
-    Tant qu'il y a une ligne à http_status=0, on la traite ; sinon on attend
-    POLL_INTERVAL_SECONDS avant de re-vérifier. Toute exception inattendue est
-    rattrapée pour ne jamais arrêter le daemon ni bloquer une ligne.
-    """
-    md = MarkdownIt()  # convertisseur markdown → HTML pour le rendu final
+    md = MarkdownIt()
     http_session = build_cache_session("cache_llm.db")
 
-    # Disponibilité des modèles, mémorisée par (fournisseur, modèle) pour la
-    # durée du processus.
     checked_models = {}
 
     logger.info("Daemon de synthèses démarré.")

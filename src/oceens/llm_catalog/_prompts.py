@@ -1,5 +1,3 @@
-"""Lister, créer, modifier et supprimer un prompt."""
-
 from dataclasses import dataclass, field
 
 from sqlmodel import Session, select
@@ -10,17 +8,11 @@ from oceens.models import Prompt, Summary, Survey
 
 @dataclass(frozen=True)
 class PromptDetails:
-    """Un prompt et les sondages dont une synthèse l'utilise.
-
-    Chaque sondage est un dictionnaire : `program`, `school_year`, `semester`.
-    """
-
     prompt: Prompt
     surveys: list[dict] = field(default_factory=list)
 
 
 def list_prompts(session: Session) -> list[PromptDetails]:
-    """Tous les prompts, par numéro."""
     prompts = session.exec(select(Prompt).order_by(Prompt.prompt_id)).all()
     details = {prompt.prompt_id: PromptDetails(prompt) for prompt in prompts}
     uses = session.exec(
@@ -37,12 +29,6 @@ def list_prompts(session: Session) -> list[PromptDetails]:
 
 
 def get_prompt(session: Session, prompt_id: int) -> Prompt:
-    """Renvoie un prompt qui peut être modifié ou supprimé.
-
-    Refuse un prompt inconnu ("unknown_prompt") ou dont une synthèse se sert
-    ("prompt_in_use") : le changer fausserait le sens des synthèses déjà
-    générées.
-    """
     prompt = session.get(Prompt, prompt_id)
     if prompt is None:
         raise CatalogError("unknown_prompt")
@@ -60,11 +46,6 @@ def save_prompt(
     provider_id: int | None,
     prompt_id: int | None = None,
 ) -> int:
-    """Crée un prompt, ou modifie celui de `prompt_id`, et renvoie son identifiant.
-
-    Un texte vide vaut pas de texte ; sans `provider_id`, le daemon prend le
-    fournisseur par défaut. Mêmes refus que `get_prompt`.
-    """
     prompt = Prompt() if prompt_id is None else get_prompt(session, prompt_id)
     try:
         prompt.description = description or None
@@ -80,7 +61,6 @@ def save_prompt(
 
 
 def delete_prompt(session: Session, prompt_id: int) -> None:
-    """Supprime un prompt. Mêmes refus que `get_prompt`."""
     prompt = get_prompt(session, prompt_id)
     try:
         session.delete(prompt)

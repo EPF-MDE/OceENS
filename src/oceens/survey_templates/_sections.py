@@ -1,5 +1,3 @@
-"""Créer, modifier et supprimer une section."""
-
 from sqlmodel import Session, select
 
 from oceens.models import Question, Section, Template
@@ -17,13 +15,6 @@ def save_section(
     template_id: int | None = None,
     edited_id: int | None = None,
 ) -> int:
-    """Ajoute une section au modèle `template_id`, ou modifie la section `edited_id`.
-
-    Donner l'un des deux. Renvoie l'identifiant de la section. Un texte vide
-    vaut pas de texte. Refuse un modèle ou une section inconnus
-    ("unknown_template", "unknown_section"), ou un modèle actif
-    ("template_active").
-    """
     if edited_id is None:
         refuse_active(get_template(session, template_id))
         section = Section(template_id=template_id)
@@ -44,11 +35,6 @@ def save_section(
 
 
 def delete_section(session: Session, section_id: int) -> None:
-    """Supprime une section ; ses questions restent en base.
-
-    Refuse une section inconnue ("unknown_section"), un modèle actif
-    ("template_active") ou une question déjà répondue ("already_answered").
-    """
     section = get_section(session, section_id)
     refuse_active(session.get(Template, section.template_id))
     refuse_answered(

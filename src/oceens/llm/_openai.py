@@ -1,5 +1,3 @@
-"""Adaptateur `openai` : OpenAI et les serveurs compatibles (vLLM, Groq, Mistral)."""
-
 from datetime import datetime, timezone
 
 from oceens.llm._errors import error_metadata
@@ -8,11 +6,6 @@ from oceens.llm._metadata import build_metadata
 
 
 def ask(provider, model, prompt, session, timeout, seed, max_tokens):
-    # Certains fournisseurs compatibles OpenAI (Mistral notamment) valident le
-    # corps de la requête de façon stricte et renvoient un 422 pour tout champ
-    # hors schéma, dont `seed`. Comme pour Anthropic ci-dessous, on ne l'envoie
-    # donc pas : ce n'est qu'un confort de reproductibilité, jamais une garantie
-    # exploitée ailleurs dans l'application.
     payload = {
         "model": model,
         "messages": [{"role": "user", "content": prompt}],

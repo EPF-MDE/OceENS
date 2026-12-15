@@ -1,5 +1,3 @@
-"""Sondages : creation, lecture, modification, statut, suppression, export, visualisation."""
-
 from typing import List, Optional
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
@@ -19,9 +17,6 @@ from oceens.services.visualisation_data import get_visualisation_context2
 router = APIRouter(tags=["API"], prefix="/api")
 
 
-# ── Modèles de corps de requête pour la création d'un sondage complet ──
-# Structure imbriquée : un sondage contient des UE, qui contiennent des
-# modules, qui listent leurs enseignants ; plus la liste des étudiants conviés.
 class ModuleCreate(BaseModel):
     id: int
     name: str
@@ -46,7 +41,6 @@ class SurveyFullCreate(BaseModel):
     draft: int
 
 
-# ┌─ API : Création d'un survey (accès restreint Admin + RP-RM) ────┐
 @router.post("/surveys")
 async def create_survey(
     request: Request,
@@ -57,7 +51,6 @@ async def create_survey(
     Crée un survey ET importe les étudiants en une seule transaction.
     Si l'import Excel échoue, le survey est annulé (ROLLBACK).
     """
-    # ── Sécurité : vérifier que l'utilisateur est Admin ou RP-RM ──
     user,roles = require_roles(request, session, ["admin", "program_manager"])
     if user is None:
         return JSONResponse(
@@ -65,7 +58,6 @@ async def create_survey(
             status_code=403,
         )
 
-    # ── Sécurité : vérifier que la program est autorisée pour le RP-RM ──
     allowed_programs = get_role_scopes(roles, "program_manager")
 
     if "admin" not in roles and survey.program not in allowed_programs:
@@ -128,10 +120,7 @@ async def create_survey(
         )
     return result
 
-# └────────────────────────────────────────────────────────────────┘
 
-
-# ┌─ Page questionnaire ─────────────────────────────────────────────┐
 @router.get("/surveys/{survey_id}", response_class=HTMLResponse)
 def questionnaire_page(request: Request, survey_id: int, session: SessionDep):
     """Affiche le questionnaire à remplir par un étudiant convié.
@@ -149,7 +138,6 @@ def questionnaire_page(request: Request, survey_id: int, session: SessionDep):
     if not user_email:
         return RedirectResponse(url="/", status_code=303)
 
-    # Check if user is admin or has access to this program
     is_authorized_staff = False
     if "admin" in roles:
         is_authorized_staff = True
@@ -183,10 +171,7 @@ def questionnaire_page(request: Request, survey_id: int, session: SessionDep):
         },
     )
 
-# └────────────────────────────────────────────────────────────────┘
 
-
-# Une réponse individuelle envoyée par le front (choix ou texte libre)
 class AnswerItem(BaseModel):
     section_id: int
     question_id: int
@@ -196,12 +181,10 @@ class AnswerItem(BaseModel):
     teacher: Optional[str] = None
 
 
-# L'ensemble des réponses soumises pour un sondage
 class SurveySubmission(BaseModel):
     answers: List[AnswerItem]
 
 
-# ┌─ API : Soumission des réponses du questionnaire ─────────────────┐
 @router.post("/surveys/{survey_id}")
 def submit_reponses(
     request: Request,
@@ -213,7 +196,6 @@ def submit_reponses(
 
     Les contrôles et la transaction sont dans `oceens.questionnaires`.
     """
-    # Authentification : récupérer l'utilisateur connecté (Azure Entra ID)
     user = get_current_user(request)
     if not user:
         return JSONResponse(
@@ -248,7 +230,6 @@ def submit_reponses(
 
 
 def _refused_answers(refusal: questionnaires.QuestionnaireError, email: str) -> tuple[int, str]:
-    """Le statut et le texte de chaque refus des réponses."""
     question_ids = ", ".join(map(str, refusal.question_ids))
     return {
         "unknown_user": (403, f"Utilisateur {email}non trouvé dans la base de données."),
@@ -307,7 +288,7 @@ def update_survey_status(
     surveys.set_status(session, survey_id, opened=status == 1)
 
     return RedirectResponse(
-        url=request.headers.get("referer","/").split('?')[0], # Referer without eventual parameters
+        url=request.headers.get("referer","/").split('?')[0],
         status_code=303,
     )
 
@@ -349,7 +330,6 @@ def delete_survey(
     try:
         surveys.delete_survey(session, survey_id)
     except Exception:
-        # Une suppression qui échoue est annulée, mais répond comme un succès.
         pass
 
     dashboard_url = (
@@ -358,10 +338,6 @@ def delete_survey(
     if request.method == "DELETE":
         return {"message": "Sondage supprimé avec succès."}
     return RedirectResponse(url=dashboard_url, status_code=303)
-
-# └────────────────────────────────────────────────────────────────┘
-
-# ┌─ Route : Dashboards par rôle ────────────────────────────────────┐
 
 
 @router.get("/surveys/{survey_id}/export")
@@ -386,7 +362,6 @@ def export_sondage_csv(request: Request, survey_id: int, session: SessionDep):
             status_code=error_or_warning["status_code"],
         )
 
-    # Utilisation de la BDD locale pour le loader sqlite3 natif
     survey_obj = load_sondage_complet(survey_id)
 
     resp = generate_csv_response(survey_obj)
@@ -418,8 +393,6 @@ async def export_sondage_pdf(request: Request, survey_id: int, session: SessionD
             status_code=error_or_warning["status_code"],
         )
 
-    # We use the same context as for the visualisation page, but we point to a specific URL.
-    # We construct the URL manually to bypass any existing query parameters (like ?teacher=...)
     base_url = str(request.base_url)
     pdf_url = f"{base_url}api/surveys/{survey_id}/visualisation"
     if expanded:
@@ -441,7 +414,7 @@ async def export_sondage_pdf(request: Request, survey_id: int, session: SessionD
 
     async def cleanup_pdf(path: str):
         import os, asyncio
-        await asyncio.sleep(60) # Wait for download to finish
+        await asyncio.sleep(60)
         logger.debug(f"Suppression du pdf temporaire {path}")
 
         if os.path.exists(path):
@@ -491,9 +464,6 @@ def visualisation_page(request: Request, survey_id: int, session: SessionDep, ex
     context["user"] = user
     context["expanded"] = expanded
 
-    # URL de retour = page qui a envoyé l'utilisateur ici (dashboard admin,
-    # program_manager, etc.). Si le referer est la page elle-même (rechargement)
-    # ou absent, on retombe sur l'accueil.
     referer = request.headers.get("referer", "")
     current_path = str(request.url)
     context["back_url"] = referer if referer and referer != current_path else "/"
@@ -501,5 +471,3 @@ def visualisation_page(request: Request, survey_id: int, session: SessionDep, ex
     return templates.TemplateResponse(
         request=request, name="dashboard/visualisation.html", context=context
     )
-
-# └───────────────────────────────────────────────────────────────────┘

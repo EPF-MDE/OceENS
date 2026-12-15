@@ -1,5 +1,3 @@
-"""Le score des enseignants : `oceens.dashboards.teacher_satisfaction`."""
-
 import pytest
 from sqlmodel import Session, SQLModel, create_engine
 

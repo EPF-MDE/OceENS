@@ -1,5 +1,3 @@
-"""Le refus commun à tout le paquet."""
-
 from typing import Literal
 
 Reason = Literal[
@@ -13,8 +11,6 @@ Reason = Literal[
 
 
 class TemplateError(Exception):
-    """Demande refusée : rien n'a été écrit."""
-
     def __init__(self, reason: Reason):
         super().__init__(reason)
         self.reason = reason

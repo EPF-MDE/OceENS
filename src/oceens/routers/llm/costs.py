@@ -1,17 +1,3 @@
-"""Écrans de coût des synthèses LLM.
-
-Deux entrées :
-
-- `/backend/llm/costs` : le coût global, tous sondages confondus, avec le
-  détail par sondage et par modèle (admin) ;
-- `/api/surveys/{id}/cost` : le coût d'un seul sondage, en JSON, appelé depuis
-  le bouton présent sur chaque ligne de sondage.
-
-Les montants proviennent de `oceens.services.llm_costs`, qui ne chiffre que ce
-qu'il peut prouver : une synthèse sans compteur de tokens ou sans tarif connu
-est comptée comme non chiffrable, jamais estimée.
-"""
-
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
@@ -25,9 +11,6 @@ from oceens.services.llm_costs import format_cost, global_cost, survey_cost
 backend_router = APIRouter(tags=["Backend"], prefix="/backend")
 api_router = APIRouter(tags=["API"], prefix="/api")
 
-# Rôles autorisés à consulter le coût d'un sondage : ceux qui peuvent déjà
-# lancer une génération. Le coût est une conséquence directe de cette action,
-# il n'y a pas de raison de le cacher à qui la déclenche.
 COST_ROLES = {"admin", "rp", "direction"}
 
 
@@ -39,9 +22,6 @@ def backend_costs(request: Request, session: SessionDep):
 
     total, per_survey, labels = global_cost(session)
 
-    # Les sondages les plus coûteux en premier : c'est l'information qu'on
-    # vient chercher sur cette page. Le tri se fait sur la borne haute, celle
-    # qui décide du budget à prévoir.
     surveys = sorted(
         (
             {

@@ -1,5 +1,3 @@
-"""La création, le statut et la suppression d'un sondage : `oceens.surveys`."""
-
 import pytest
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, SQLModel, create_engine, select, text
@@ -47,7 +45,6 @@ def session(tmp_path):
 
 
 def saved(session, *columns):
-    """Les valeurs de ces colonnes, triées, relues dans une session neuve."""
     with Session(session.get_bind()) as fresh:
         return sorted(fresh.exec(select(*columns)).all())
 
@@ -194,7 +191,6 @@ def test_deleting_a_survey_removes_its_rows_and_only_the_students_left_without_o
     assert saved(session, Answer.answer_id) == [2]
     assert saved(session, Summary.summary_id) == [2]
     assert saved(session, Respondent.survey_id, Respondent.user_id) == [(2, 2)]
-    # Léa n'a plus de sondage ; Tom en a un autre ; le responsable a un rôle.
     assert saved(session, User.user_id) == [2, 3]
     assert saved(session, Role.user_id) == [3]
     assert saved(session, Template.template_id) == [1, 2]

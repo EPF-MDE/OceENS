@@ -1,5 +1,3 @@
-"""Administration des sections et des questions."""
-
 from typing import Optional
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import JSONResponse
@@ -9,11 +7,6 @@ from oceens.core.security import signed_in_user
 
 router = APIRouter(tags=["API"], prefix="/api")
 
-# Chaque route commence par le même contrôle admin (signed_in_user, puis
-# "admin" dans les rôles).
-
-# Le statut et le texte de chaque refus du paquet survey_templates. Celui de
-# "already_answered" dépend de la route.
 _REFUSALS = {
     "unknown_template": (404, "Template introuvable."),
     "unknown_section": (404, "Section introuvable."),
@@ -27,7 +20,6 @@ def _refused(refusal: survey_templates.TemplateError, already_answered: str = ""
     return JSONResponse({"error": message}, status_code=status)
 
 
-# ┌─ API : CRUD Sections (admin only) ──────────────────────────────────┐
 @router.post("/sections")
 def create_section(
     request: Request,
@@ -114,10 +106,8 @@ def delete_section(request: Request, section_id: int, session: SessionDep):
         return JSONResponse({"error": "Erreur lors de la suppression."}, status_code=500)
 
     return JSONResponse({"ok": True})
-# └────────────────────────────────────────────────────────────────────┘
 
 
-# ┌─ API : CRUD Questions (admin only) ─────────────────────────────────┐
 @router.post("/questions")
 def create_question(
     request: Request,
@@ -214,4 +204,3 @@ def delete_question(request: Request, question_id: int, session: SessionDep):
         return JSONResponse({"error": "Erreur lors de la suppression."}, status_code=500)
 
     return JSONResponse({"ok": True})
-# └────────────────────────────────────────────────────────────────────┘

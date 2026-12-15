@@ -1,5 +1,3 @@
-"""Créer, modifier et supprimer une question."""
-
 from sqlmodel import Session
 
 from oceens.models import Question, Section, Template
@@ -18,13 +16,6 @@ def save_question(
     section_id: int | None = None,
     edited_id: int | None = None,
 ) -> int:
-    """Ajoute une question à la section `section_id`, ou modifie la question `edited_id`.
-
-    Donner l'un des deux. Renvoie l'identifiant de la question. Un texte vide
-    vaut pas de texte. Refuse une section ou une question inconnues
-    ("unknown_section", "unknown_question"), un modèle actif
-    ("template_active") ou une question déjà répondue ("already_answered").
-    """
     if edited_id is None:
         section = get_section(session, section_id)
         refuse_active(session.get(Template, section.template_id))
@@ -47,11 +38,6 @@ def save_question(
 
 
 def delete_question(session: Session, question_id: int) -> None:
-    """Supprime une question ; ses options restent en base.
-
-    Refuse une question inconnue ("unknown_question"), un modèle actif
-    ("template_active") ou une question déjà répondue ("already_answered").
-    """
     question = _editable_question(session, question_id)
     try:
         session.delete(question)
@@ -65,7 +51,6 @@ def _editable_question(session: Session, question_id: int) -> Question:
     question = session.get(Question, question_id)
     if question is None:
         raise TemplateError("unknown_question")
-    # Supprimer une section laisse ses questions : elles restent modifiables.
     section = session.get(Section, question.section_id)
     if section:
         refuse_active(session.get(Template, section.template_id))

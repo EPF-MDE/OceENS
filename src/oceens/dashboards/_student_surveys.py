@@ -1,5 +1,3 @@
-"""Les sondages auxquels un étudiant est convié."""
-
 from dataclasses import dataclass
 
 from sqlmodel import Session, select
@@ -9,14 +7,11 @@ from oceens.models import Program, Respondent, Survey, User
 
 @dataclass(frozen=True)
 class StudentSurveys:
-    """Ce que le dashboard étudiant affiche, sous les noms lus par le template."""
-
     surveys: list[dict]
     all_answered_or_closed: bool
 
 
 def student_surveys(session: Session, email: str) -> StudentSurveys:
-    """Réunit les sondages auxquels l'étudiant `email` est convié."""
     rows = session.exec(
         select(
             Survey.survey_id,
@@ -43,12 +38,11 @@ def student_surveys(session: Session, email: str) -> StudentSurveys:
                 "campus": campus,
                 "semester": semester,
                 "school_year": school_year,
-                "is_closed": status != 1,  # brouillon et génération compris
+                "is_closed": status != 1,
                 "is_draft": status == 3,
                 "is_answered": answered_on is not None,
             }
         )
-        # Ici, seul un sondage vraiment fermé (0) n'attend plus de réponse
         if answered_on is None and status != 0:
             all_answered_or_closed = False
     return StudentSurveys(surveys, all_answered_or_closed)

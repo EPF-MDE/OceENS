@@ -7,7 +7,7 @@ and the answers are exported, visualised and summarised.
 
 The documentation, the code identifiers and the issues are in **English**. The **product**
 is in French: the rendered pages, the survey questions, the seeded demo content and the
-messages shown to a user stay in French, as do the code comments and log messages already
+messages shown to a user stay in French, as do the route descriptions and log messages already
 written in it. Quote a French label as-is rather than translating it in passing — a
 translated label no longer matches what is on screen.
 
@@ -42,6 +42,16 @@ users either combine `admin` with a business role or hold no role at all. They a
 the demo dataset, so they are seeded on an empty database only: a scoped role is a real
 permission over a real program, not something to grant to a database already in service.
 _Avoid_: test user, fake user (they are demo data, not fixtures)
+
+**Role** and **scope**:
+What a user may do, and on what. A role is stored as its name, then optionally `:` and its scopes separated by `;`: `program_manager:INFO;GEN`. A scope is a program code, or a campus for `campus_manager`. A signed-in user with no stored role is a `student`.
+_Avoid_: permission, group
+
+### Answers
+
+**Submission**:
+One student's complete set of answers to a survey. It holds no link to the user: only the **respondent** row, the invitation, records that this student has answered.
+_Avoid_: response, copy
 
 ### Survey exports
 

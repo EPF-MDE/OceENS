@@ -1,11 +1,3 @@
-"""Le daemon de synthèses signale à PostHog les échecs qu'il rattrape, sous son nom.
-
-Deux serveurs locaux tiennent lieu de l'extérieur : un fournisseur compatible
-OpenAI dont la génération répond `500`, et un hôte PostHog qui enregistre ce
-qu'il reçoit. Le daemon y passe par son propre client LLM et par le SDK PostHog,
-comme en production.
-"""
-
 import json
 import logging
 import sys
@@ -29,8 +21,6 @@ POSTHOG_SETTINGS = ("POSTHOG_PROJECT_TOKEN", "POSTHOG_HOST", "POSTHOG_ENVIRONMEN
 
 
 class Stub(ThreadingHTTPServer):
-    """Un serveur HTTP local, sur un port libre, servi dans un thread."""
-
     def __init__(self, handler):
         super().__init__(("127.0.0.1", 0), handler)
         self.received = []
@@ -58,8 +48,6 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class FailingProvider(Handler):
-    """Connaît le modèle, mais répond `500` à chaque génération."""
-
     def do_GET(self):
         self.server.authorizations.append(self.headers.get("Authorization"))
         self.answer(200, {"data": [{"id": MODEL}]})
@@ -71,8 +59,6 @@ class FailingProvider(Handler):
 
 
 class RecordingPostHog(Handler):
-    """Enregistre les événements reçus ; les logs OTLP sont acceptés et ignorés."""
-
     def do_POST(self):
         body = self.body()
         if self.path.startswith("/batch"):
@@ -101,7 +87,6 @@ def posthog_stub():
 
 @pytest.fixture
 def session(provider_stub):
-    """Une base où un sondage attend la synthèse d'une question."""
     engine = create_engine("sqlite://")
     SQLModel.metadata.create_all(engine)
     with Session(engine) as session:
@@ -132,7 +117,6 @@ def session(provider_stub):
 
 @pytest.fixture
 def signals(posthog_stub, monkeypatch):
-    """Les signaux du daemon, branchés sur l'hôte PostHog local."""
     monkeypatch.setenv("POSTHOG_PROJECT_TOKEN", "phc_test")
     monkeypatch.setenv("POSTHOG_HOST", posthog_stub.url)
     monkeypatch.setenv("POSTHOG_ENVIRONMENT", "staging")
@@ -144,7 +128,6 @@ def signals(posthog_stub, monkeypatch):
 
 
 def work_on_the_summary(session, signals):
-    """Le travail d'une ligne, sous le contexte que `main()` ouvre au daemon."""
     summary_row = session.get(Summary, 1)
     with signals.process_context(daemon.DAEMON_NAME):
         daemon.work_on_summary(
@@ -273,7 +256,6 @@ def test_an_exception_that_kills_the_daemon_is_sent_once_as_the_daemon(
     with pytest.raises(RuntimeError) as raised:
         with signals.process_context(daemon.DAEMON_NAME):
             raise RuntimeError("the daemon dies")
-    # Ce que fait l'interpréteur de l'exception qui sort de `main()`.
     sys.excepthook(raised.type, raised.value, raised.tb)
 
     [exception] = exceptions_received(posthog_stub, signals)

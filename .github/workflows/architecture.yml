@@ -1,5 +1,5 @@
-# The architecture check, the lint, the tests and the image build, run on every
-# push and every pull request. The architecture job is the
+# The architecture check, the lint, the comment count, the tests and the image
+# build, run on every push and every pull request. The architecture job is the
 # same two commands as locally, from a fresh checkout: an import that reaches
 # past a package's public surface, or a cycle between packages, fails the run.
 #
@@ -78,6 +78,23 @@ jobs:
 
       - name: Lint
         run: uv run ruff check
+
+  # A file may hold no more comments and docstrings than its entry in
+  # lint-rules/comments-baseline.json, and that entry only goes down.
+  comments:
+    name: comments
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.1.0
+        with:
+          enable-cache: true
+
+      # The script needs only the standard library, so no dependency is synced.
+      - name: No comment beyond the baseline
+        run: uv run --no-project python scripts/check_comments.py
 
   # The image is built, never pushed: the job fails when the Dockerfile no
   # longer builds from the repository.

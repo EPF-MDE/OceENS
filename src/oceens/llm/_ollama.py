@@ -1,5 +1,3 @@
-"""Adaptateur `ollama` : le serveur local de l'école."""
-
 from oceens.llm._errors import error_metadata
 from oceens.llm._http import post
 from oceens.llm._metadata import build_metadata, parse_iso
@@ -21,14 +19,12 @@ def ask(provider, model, prompt, session, timeout, seed, max_tokens):
         return None, error_metadata(response), response.status_code
 
     data = response.json()
-    # `context` est le vecteur d'état du modèle : volumineux et inutile ici.
     data.pop("context", None)
 
     text = data.get("response")
     if not text:
         return None, data, response.status_code
 
-    # Ollama compte en nanosecondes.
     total_duration = data.get("total_duration")
     duration_s = total_duration / 1_000_000_000 if total_duration else elapsed
 
@@ -41,9 +37,6 @@ def ask(provider, model, prompt, session, timeout, seed, max_tokens):
         eval_count=eval_count,
         prompt_count=data.get("prompt_eval_count"),
     )
-    # Le débit d'Ollama se calcule sur la seule phase de génération, pas sur la
-    # durée totale : on écrase la valeur par défaut quand l'info est présente.
-    # Cette durée vient du serveur, elle reste donc juste même servie du cache.
     if eval_count and eval_duration:
         metadata["tokens_per_s"] = eval_count / (eval_duration / 1_000_000_000)
 

@@ -1,10 +1,3 @@
-"""La connexion de développement : sa clé, ses domaines, et le mode qui l'active.
-
-`AUTH_MODE`, `DEV_LOGIN_KEY` et `ALLOWED_DOMAINS` sont lus à l'import de
-`oceens.core.auth` : chaque réglage tourne donc dans un processus neuf, sur une
-base temporaire, comme dans `test_dev_login_is_off_by_default.py`.
-"""
-
 import json
 import os
 import subprocess
@@ -33,7 +26,6 @@ for method, path, data in json.loads(os.environ["PROBE_REQUESTS"]):
 print("RESULT", json.dumps(results))
 """
 
-# Lus par `oceens.core.auth` : aucun ne doit venir de l'environnement du développeur.
 READ_AT_IMPORT = (
     "AUTH_MODE", "DEV_LOGIN_KEY", "ALLOWED_DOMAINS", "SECRET_KEY",
     "ENTRA_CLIENT_ID", "ENTRA_CLIENT_SECRET", "ENTRA_TENANT_ID",
@@ -51,8 +43,6 @@ def environment(tmp_path, **settings):
 
 
 def probe(tmp_path, requests, **settings):
-    """Démarre l'application avec `settings` et renvoie, pour chaque requête,
-    son statut, sa redirection et le nom du cookie posé."""
     env = environment(tmp_path, **settings, PROBE_REQUESTS=json.dumps(requests))
     result = subprocess.run(
         [sys.executable, "-c", PROBE],
@@ -71,7 +61,6 @@ SIGNED_IN = (303, "/", "session")
 
 
 def test_dev_mode_starts_without_entra_settings(tmp_path):
-    # `environment` ôte les ENTRA_* et SECRET_KEY : en entra, le démarrage s'arrêterait.
     assert probe(tmp_path, [["GET", "/dev/login", None]], AUTH_MODE="dev") == [
         (200, None, ""),
     ]

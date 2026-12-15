@@ -1,5 +1,3 @@
-"""Pages HTML : accueil et dashboards par role."""
-
 from typing import List, Optional
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -15,7 +13,6 @@ router = APIRouter(tags=["Pages"])
 dashboard_router = APIRouter(tags=["Dashboard"], prefix="/dashboard")
 
 
-# ┌─ Route : Page d'accueil (version app.py conservée) ──────────────┐
 @router.get("/", response_class=HTMLResponse)
 async def index(request: Request, session: SessionDep):
     """
@@ -36,10 +33,7 @@ async def index(request: Request, session: SessionDep):
         return RedirectResponse(url=dashboard_url)
     return templates.TemplateResponse(request=request, name="index.html")
 
-# └────────────────────────────────────────────────────────────────┘
- 
 
-# ┌─ Route : Paramétrage (accès restreint Admin + RP-RM) ──────────────┐
 @dashboard_router.get("/survey-create", response_class=HTMLResponse)
 def surveys_create(
     request: Request,
@@ -51,18 +45,13 @@ def surveys_create(
     Le paramètre optionnel `duplicate_from` pré-remplit le formulaire à partir
     d'un sondage existant (fonction de duplication).
     """
-    # ── Sécurité : vérifier que l'utilisateur est Admin ou RP-RM ──
     user,roles = require_roles(request, session, ["admin", "program_manager"])
     if user is None:
-        # Utilisateur non connecté ou rôle insuffisant → redirection
         return RedirectResponse(url="/")
 
-    # Déterminer les formations autorisées pour un RP-RM
     allowed_programs = get_role_scopes(roles, "program_manager")
 
     if duplicate_from is not None:
-        # La duplication est réservée aux RP-RM, même si la page de
-        # création classique reste aussi accessible aux admins.
         if not check_role(roles, ["program_manager","admin"]):
             return HTMLResponse(content="Accès refusé.", status_code=403)
 
@@ -74,12 +63,9 @@ def surveys_create(
         if not can_duplicate_survey(roles, source_survey.program):
             return HTMLResponse(content="Accès refusé.", status_code=403)
 
-    # Admin pur (sans rôle program_manager) voit tous les templates,
-    # les autres (rprm seul ou rprm+admin) ne voient que les actifs
     is_pure_admin = "admin" in roles and not any(
         r.startswith("program_manager") for r in roles
     )
-    # Un admin sans périmètre RP-RM voit toutes les formations
     is_unrestricted_admin = "admin" in roles and not allowed_programs
 
     form = creation_form(
@@ -103,8 +89,6 @@ def surveys_create(
             "user": user,
         },
     )
-
-# └────────────────────────────────────────────────────────────────┘
 
 
 @dashboard_router.get("/student", response_class=HTMLResponse)
@@ -133,7 +117,6 @@ async def student_dashboard(request: Request, session: SessionDep):
 
 
 def _board_context(user: dict, board: SurveyBoard, filters: SurveyFilters) -> dict:
-    """La part du contexte commune aux quatre dashboards de sondages."""
     return {
         "user": user,
         "surveys": board.surveys,
@@ -263,8 +246,6 @@ async def teachers_analytics(
     if not check_role(roles, ["campus_manager", "program_manager"]):
         return RedirectResponse(url="/")
 
-    # Scope : union des programmes accessibles selon les rôles de l'utilisateur
-    # (campus_manager → programmes du campus, program_manager → programmes assignés).
     program_codes = get_results_program_codes(session, roles)
     filters = SurveyFilters(school_year, semester, program)
     board = teacher_satisfaction(session, program_codes, filters, teacher)
@@ -368,7 +349,3 @@ async def admin_dashboard(
         name="dashboard/admin.html",
         context=context,
     )
-
-# └────────────────────────────────────────────────────────────────┘
-
-# ┌─ API : Gestion des rôles utilisateurs (accès restreint Admin) ────┐

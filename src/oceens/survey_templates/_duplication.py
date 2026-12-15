@@ -1,5 +1,3 @@
-"""La copie d'un modèle et de tout son contenu."""
-
 from sqlmodel import Session, select
 
 from oceens.models import Option, Question, Section, Template
@@ -7,16 +5,11 @@ from oceens.survey_templates._rules import get_template
 
 
 def duplicate_template(session: Session, template_id: int) -> int:
-    """Copie un modèle, ses sections, leurs questions et leurs options, tout ou rien.
-
-    La copie est inactive et sans auteur. Renvoie son identifiant. Refuse un
-    modèle inconnu ("unknown_template").
-    """
     original = get_template(session, template_id)
     try:
         copy = Template(name=f"{original.name or 'Template'} (copie)", active=False)
         session.add(copy)
-        session.flush()  # pour obtenir le template_id généré
+        session.flush()
 
         sections = session.exec(
             select(Section).where(Section.template_id == template_id).order_by(Section.order)
@@ -39,7 +32,7 @@ def _copy_section(session: Session, section: Section, template_id: int) -> None:
         section_type=section.section_type,
     )
     session.add(copy)
-    session.flush()  # pour obtenir le section_id généré
+    session.flush()
 
     questions = session.exec(
         select(Question)
@@ -60,7 +53,7 @@ def _copy_question(session: Session, question: Question, section_id: int) -> Non
         is_optional=question.is_optional,
     )
     session.add(copy)
-    session.flush()  # pour obtenir le question_id généré
+    session.flush()
 
     options = session.exec(select(Option).where(Option.question_id == question.question_id)).all()
     for option in options:

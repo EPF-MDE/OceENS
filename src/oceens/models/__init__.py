@@ -1,19 +1,3 @@
-"""Schéma SQLModel, un fichier par table.
-
-Sans ce fichier, `models/` serait un paquet-espace de noms implicite : une
-instruction comme `from models import User` résoudrait alors vers le
-*module* `models/User.py` plutôt que vers la classe `User` qu'il contient,
-et tout appel `User(mail=...)` échouerait avec « 'module' object is not
-callable ». Les imports groupés utilisés dans tout le dépôt
-(`from models import Answer, Module, ...`) dépendent donc de ce ré-export
-explicite : toute nouvelle classe ajoutée dans `models/` doit être déclarée
-ici, sans quoi elle reste invisible depuis l'extérieur du paquet.
-
-Aucun fichier de `models/` n'importe un autre fichier de `models/` : les
-clés étrangères SQLAlchemy sont déclarées par nom de table (chaîne), pas par
-référence de classe, donc il n'y a pas de risque d'import circulaire ici.
-"""
-
 from oceens.models.Answer import Answer
 from oceens.models.LLMModelPrice import LLMModelPrice
 from oceens.models.LLMProvider import LLMProvider

@@ -1,5 +1,3 @@
-"""Les fournisseurs et les tarifs du catalogue LLM : `oceens.llm_catalog`."""
-
 from datetime import date
 
 import pytest
@@ -28,7 +26,6 @@ PRICE = {
 
 @pytest.fixture
 def session(tmp_path):
-    # Un fichier, et non la mémoire : une session neuve n'y voit que ce qui est validé.
     engine = create_engine(f"sqlite:///{tmp_path}/test.db")
     SQLModel.metadata.create_all(engine)
     with Session(engine) as session:
@@ -44,7 +41,6 @@ def session(tmp_path):
 
 
 def saved(session, model):
-    """Les lignes d'une table par clé, relues dans une session neuve, sans leurs champs vides."""
     key = next(iter(model.__table__.primary_key)).name
     with Session(session.get_bind()) as fresh:
         rows = [
@@ -198,6 +194,5 @@ def test_a_database_failure_is_rolled_back_and_raised(session, table, event, act
     session.commit()
     with pytest.raises(IntegrityError):
         act(session)
-    # Sans rollback, la session refuserait cette lecture.
     assert len(session.exec(select(LLMProvider)).all()) == 2
     assert everything(session) == before

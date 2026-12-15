@@ -1,9 +1,3 @@
-"""Sans `AUTH_MODE`, l'authentification est Entra et `/dev/login` n'existe pas.
-
-`AUTH_MODE` est lu à l'import de `oceens.core.auth` : chaque cas tourne donc
-dans un processus neuf, sur une base temporaire.
-"""
-
 import os
 import subprocess
 import sys
@@ -36,7 +30,6 @@ def probe(tmp_path, auth_mode):
         "ENTRA_CLIENT_SECRET": "test-secret",
         "ENTRA_TENANT_ID": "test-tenant",
         "SECRET_KEY": "test-key",
-        # Le .env du développeur ne doit pas répondre à la place du défaut.
         "PYTHON_DOTENV_DISABLED": "1",
     }
     if auth_mode is not None:

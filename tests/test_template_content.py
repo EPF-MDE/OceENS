@@ -1,5 +1,3 @@
-"""Les sections et les questions d'un modèle : `oceens.survey_templates`."""
-
 import pytest
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, SQLModel, create_engine, select, text
@@ -19,8 +17,6 @@ EMPTY_QUESTION = {"question_type": "", "language": "", "text_fr": "", "text_en":
 
 @pytest.fixture
 def session(tmp_path):
-    """Chaque question porte le numéro de sa section ; la section 4 a perdu son modèle."""
-    # Un fichier, et non la mémoire : une session neuve n'y voit que ce qui est validé.
     engine = create_engine(f"sqlite:///{tmp_path}/test.db")
     SQLModel.metadata.create_all(engine)
     with Session(engine) as session:
@@ -41,7 +37,6 @@ def session(tmp_path):
 
 
 def saved(session, model):
-    """Les lignes d'une table par clé, relues dans une session neuve, sans leurs champs vides."""
     key = next(iter(model.__table__.primary_key)).name
     with Session(session.get_bind()) as fresh:
         rows = [row.model_dump(exclude_none=True) for row in fresh.exec(select(model)).all()]
@@ -113,7 +108,6 @@ def test_a_section_whose_questions_have_answers_can_be_changed(session):
     ("unknown_question", lambda session: delete_question(session, 99)),
     ("template_active", lambda session: save_section(session, template_id=ACTIVE, **SECTION)),
     ("template_active", lambda session: save_section(session, edited_id=LOCKED, **SECTION)),
-    # Les trois suivantes ont aussi des réponses : le modèle actif passe d'abord.
     ("template_active", lambda session: delete_section(session, LOCKED)),
     ("template_active", lambda session: save_question(session, edited_id=LOCKED, **QUESTION)),
     ("template_active", lambda session: delete_question(session, LOCKED)),

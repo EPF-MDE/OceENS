@@ -1,5 +1,3 @@
-"""L'affichage d'un questionnaire et l'envoi des réponses : `oceens.questionnaires`."""
-
 import pytest
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, SQLModel, create_engine, select, text

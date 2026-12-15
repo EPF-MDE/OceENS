@@ -1,5 +1,3 @@
-"""Le contenu d'un questionnaire, prêt à afficher."""
-
 from dataclasses import dataclass
 
 from sqlmodel import Session, func, select
@@ -13,13 +11,6 @@ _OPEN = 1
 
 @dataclass(frozen=True)
 class Questionnaire:
-    """Le contenu d'un questionnaire, et ce qu'un mail peut en faire.
-
-    `modules` et `ues` portent les mêmes modules, à plat puis groupés par UE.
-    `module_section` et `module_attendance_question` valent None si le modèle
-    n'en a pas. `has_answered` est faux pour un mail qui n'est pas convié.
-    """
-
     survey: dict
     program: dict
     sections: list[dict]
@@ -33,10 +24,6 @@ class Questionnaire:
 
 
 def show_questionnaire(session: Session, survey_id: int, email: str) -> Questionnaire:
-    """Renvoie le questionnaire du sondage, que ce mail y soit convié ou non.
-
-    Refuse un sondage inconnu ("unknown_survey").
-    """
     survey = session.get(Survey, survey_id)
     if survey is None:
         raise QuestionnaireError("unknown_survey")
@@ -84,7 +71,6 @@ def show_questionnaire(session: Session, survey_id: int, email: str) -> Question
 
 
 def _sections(session: Session, template_id: int) -> list[dict]:
-    """Les sections du modèle, dans l'ordre, avec leurs questions et options."""
     sections = session.exec(
         select(Section).where(Section.template_id == template_id).order_by(Section.order)
     ).all()

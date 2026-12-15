@@ -1,10 +1,3 @@
-"""Les fichiers que lit le seed font partie du contexte de build Docker.
-
-Une image lancée sans volume (Azure App Service, `docker run` seul) ne voit que
-ce que `.dockerignore` laisse passer : un fichier du seed exclu y manque à
-chaque démarrage, et le sondage seedé n'a rien à synthétiser.
-"""
-
 from fnmatch import fnmatch
 from pathlib import Path
 
@@ -21,19 +14,11 @@ SEED_FILES = [DATA_DIR / "Program_list.csv"] + [
 
 
 def dockerignore_patterns():
-    """Les règles de `.dockerignore`, sans commentaires ni lignes vides."""
     lines = (PROJECT_ROOT / ".dockerignore").read_text().splitlines()
     return [line.strip() for line in lines if line.strip() and not line.startswith("#")]
 
 
 def is_excluded(path, patterns):
-    """Le chemin, relatif à la racine, est-il écarté du contexte de build ?
-
-    Comme Docker : la dernière règle qui correspond l'emporte, `!` réintègre,
-    et écarter un dossier écarte tout ce qu'il contient. `fnmatch` laisse `*`
-    traverser les `/`, ce que Docker ne fait pas : le test écarte donc plutôt
-    trop que pas assez.
-    """
     parts = path.split("/")
     candidates = ["/".join(parts[: i + 1]) for i in range(len(parts))]
     excluded = False

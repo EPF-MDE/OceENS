@@ -1,34 +1,3 @@
-"""=============================================================================
-Gestion de l'authentification avec Microsoft Entra ID (Azure AD)
-=============================================================================
-
-Ce module gère tout le flux OAuth 2.0 / OpenID Connect avec Microsoft :
-
-1. /login
-   - Génère une URL d'authentification Microsoft
-   - L'utilisateur sera redirigé vers Microsoft pour se connecter
-
-2. /auth/callback
-   - Microsoft redirige l'utilisateur avec un code d'authentification
-   - On échange ce code contre un token d'accès
-   - On récupère les infos utilisateur du Microsoft Graph
-   - On stocke l'utilisateur en session
-
-3. /logout
-   - Efface la session de l'utilisateur
-   - Redirige vers Microsoft pour se déconnecter proprement
-
-Flux typique :
-Utilisateur → /login → Microsoft Login → /auth/callback → Dashboard
-
-Connexion de développement (`AUTH_MODE=dev`) :
-Aucun fournisseur d'identité : `GET /dev/login` affiche une page listant les
-utilisateurs par rôle, et `POST /dev/login` (champs `email`, `name`
-optionnel, `key`) connecte directement en tant que l'utilisateur choisi.
-`/login` redirige vers `/dev/login`, `/auth/callback` n'existe pas et
-`/logout` se contente d'effacer la session. Ne jamais utiliser en production.
-"""
-
 from sqlmodel import select, func
 from oceens.models import (
     User,
@@ -58,25 +27,14 @@ logger = logging.getLogger("uvicorn")
 
 @dataclass(frozen=True)
 class SignInSettings:
-    """Tout ce que la connexion lit dans l'environnement, une fois, à l'import.
-
-    Les secrets sont hors du `repr`, pour ne jamais finir dans un log.
-    """
-
-    # "entra" (défaut) : Microsoft Entra ID ; "dev" : connexion de développement
     mode: str
-    # Clé optionnelle exigée par POST /dev/login
     dev_login_key: str | None = field(repr=False)
-    # Domaines admis à la connexion
     allowed_domains: tuple[str, ...]
-    # Domaines admis pour un mail saisi dans l'application (compte, étudiants)
     account_domains: frozenset[str]
     entra_client_id: str | None
     entra_client_secret: str | None = field(repr=False)
     entra_tenant_id: str | None
-    # URL où Microsoft redirige après authentification
     redirect_uri: str
-    # Clé de signature des cookies de session
     secret_key: str = field(repr=False)
 
     @property
@@ -85,7 +43,6 @@ class SignInSettings:
 
     @property
     def https_only(self) -> bool:
-        """En mode dev, le cookie de session doit passer en http://localhost."""
         return not self.is_dev
 
     @property
@@ -94,16 +51,6 @@ class SignInSettings:
 
 
 def _read_sign_in_settings() -> SignInSettings:
-    """Lit et contrôle les réglages ; sort avec le code 1 si l'un d'eux manque.
-
-    Ce que chaque mode exige :
-    - entra : ENTRA_CLIENT_ID, ENTRA_CLIENT_SECRET, ENTRA_TENANT_ID, SECRET_KEY ;
-    - dev : rien. ALLOWED_DOMAINS vaut alors epf.fr,epfedu.fr, et SECRET_KEY
-      est tirée au hasard.
-
-    Pour un mail saisi dans l'application, ALLOWED_DOMAINS absente vaut
-    epf.fr,epfedu.fr dans les deux modes ; présente mais vide, elle n'admet rien.
-    """
     mode = os.environ.get("AUTH_MODE", "entra").strip().lower() or "entra"
     if mode not in ("entra", "dev"):
         logger.critical(f"INVALID AUTH_MODE {mode!r}: expected 'entra' or 'dev'")
@@ -126,7 +73,6 @@ def _read_sign_in_settings() -> SignInSettings:
         logger.critical("MISSING ENTRA INFO. Please check .env")
         sys.exit(1)
 
-    # Sans clé, un cookie forgé suffirait pour se connecter en tant que n'importe qui.
     secret_key = os.environ.get("SECRET_KEY", "").strip()
     if not secret_key:
         if not is_dev:
@@ -156,48 +102,28 @@ def _read_sign_in_settings() -> SignInSettings:
 sign_in_settings = _read_sign_in_settings()
 AUTH_MODE = sign_in_settings.mode
 
-# Exposés à tous les templates (bandeau du mode dev dans le header partagé)
 templates.env.globals["auth_mode"] = sign_in_settings.mode
 templates.env.globals["dev_login_key_set"] = bool(sign_in_settings.dev_login_key)
 
-# Droits demandés à l'utilisateur (accès au profil basique)
 SCOPES = ["User.Read"]
 
-# Un seul des deux routeurs est exposé (`router`, en bas du module)
+SESSION_IDLE_SECONDS = 6 * 60 * 60
+
+_ended_sessions: dict[str, float] = {}
+
 entra_router = APIRouter()
 dev_router = APIRouter()
 
-# Durée sans requête après laquelle il faut se reconnecter (issue #102).
-SESSION_IDLE_SECONDS = 6 * 60 * 60
-
-# Sessions déconnectées : leur identifiant, et quand l'oublier. En mémoire, donc
-# propre à ce processus et perdu au redémarrage.
-_ended_sessions: dict[str, float] = {}
-
-# ┌─ Stockage en mémoire (fallback pour développement local) ──────────────────┐
-# En production (vrai certificat SSL), les cookies de session Starlette fonctionnent
-# bien et ces structures ne sont jamais utilisées.
-# En développement local (certificat auto-signé), les sessions sont vides,
-# donc on les stocke temporairement en mémoire comme fallback.
 _pending_states: set = set()
-# Stockage temporaire des "states" en attente de confirmation
 _user_sessions: dict = {}
-# Stockage temporaire des sessions utilisateur : session_token → user dict
-# └───────────────────────────────────────────────────────────────────────────┘
 
 
 def start_session(session: dict, name: str | None, email: str) -> None:
-    """Connecte l'utilisateur, sous un identifiant de session tiré au hasard."""
     session["id"] = secrets.token_urlsafe(16)
     session["user"] = {"name": name, "email": email}
 
 
 def end_session(session: dict) -> None:
-    """Vide la session et retient son identifiant.
-
-    Le cookie est renouvelé à chaque requête : sans cela, une réponse arrivée
-    après la déconnexion, ou une copie du cookie, reconnecterait l'utilisateur.
-    """
     now = time.monotonic()
     for session_id, forget_after in list(_ended_sessions.items()):
         if forget_after < now:
@@ -212,30 +138,18 @@ def is_ended(session: dict) -> bool:
 
 
 def _build_msal_app():
-    """
-    Crée et retourne une instance MSAL (Microsoft Authentication Library)
-
-    MSAL gère tout le flux OAuth 2.0 :
-    - Génération d'URL d'authentification
-    - Échange du code contre un token
-    - Stockage et renouvellement des tokens
-    """
     return msal.ConfidentialClientApplication(
         sign_in_settings.entra_client_id,
         authority=sign_in_settings.entra_authority,
-        client_credential=sign_in_settings.entra_client_secret,  # Authentification de l'application
+        client_credential=sign_in_settings.entra_client_secret,
     )
 
 
 def _is_email_allowed(email: str) -> bool:
-    """Vérifie que l'email appartient à un domaine autorisé"""
     if not email:
         return False
     domain = email.split("@")[1].lower()
     return domain in [d.lower().strip() for d in sign_in_settings.allowed_domains if d]
-
-
-# ┌─ Route 1/3 : Initier la connexion ────────────────────────────────────────┐
 
 
 @entra_router.get("/login")
@@ -256,25 +170,16 @@ async def login(request: Request):
     3. Construire URL de connexion Microsoft
     4. Rediriger l'utilisateur vers Microsoft
     """
-    # Génère un identifiant unique pour cette tentative de connexion
     state = str(uuid.uuid4())
 
-    # Stocke le state en session Starlette (fonctionne en production)
     request.session["auth_state"] = state
-    # _pending_states.add(state)  # Optionnel : fallback pour dev
 
-    # Construit l'URL de redirection vers Microsoft Login
     auth_url = _build_msal_app().get_authorization_request_url(
-        scopes=SCOPES,  # Droits demandés
-        state=state,  # Code de sécurité CSRF
-        redirect_uri=sign_in_settings.redirect_uri,  # Où revenir après authentification
+        scopes=SCOPES,
+        state=state,
+        redirect_uri=sign_in_settings.redirect_uri,
     )
     return RedirectResponse(auth_url)
-
-
-# └───────────────────────────────────────────────────────────────────────────┘
-
-# ┌─ Route 2/3 : Callback après authentification Microsoft ─────────────────────┐
 
 
 @entra_router.get("/auth/callback")
@@ -294,126 +199,61 @@ async def auth_callback(request: Request):
     5. Stocker l'utilisateur en session
     6. Rediriger vers le dashboard
     """
-    # Récupère le state que Microsoft a renvoyé
     received_state = request.query_params.get("state")
 
-    # ┌─ Vérification CSRF : le state doit correspondre ─────────────────────┐
-    # Cas production : la session Starlette fonctionne, on l'utilise
-    # Cas développement : certificat auto-signé, session vide, on utilise la mémoire
     session_state = request.session.get("auth_state")
     if session_state:
-        # Production : session disponible
         if received_state != session_state:
             return Response("State invalide - attaque CSRF détectée", status_code=400)
-    # En dev, cette vérification est commentée car session est vide
-    # else:
-    #     if received_state not in _pending_states:
-    #         return Response("State invalide", status_code=400)
-    #     _pending_states.discard(received_state)
-    # └──────────────────────────────────────────────────────────────────────┘
 
-    # Échange le code d'authentification contre un token d'accès
-    # C'est un appel sécurisé de serveur à serveur (ENTRA_CLIENT_SECRET est transmis)
     token_result = _build_msal_app().acquire_token_by_authorization_code(
         code=request.query_params["code"],
         scopes=SCOPES,
         redirect_uri=sign_in_settings.redirect_uri,
     )
 
-    # Vérification d'erreur : Microsoft a-t-il rejeté le code?
     if "error" in token_result:
         return Response(
             f"Erreur lors de l'authentification : {token_result.get('error_description')}",
             status_code=400,
         )
 
-    # Utilise le token pour récupérer les infos utilisateur depuis Microsoft Graph
-    # Microsoft Graph = API de Microsoft pour accéder aux infos utilisateur
     graph = requests.get(
         "https://graph.microsoft.com/v1.0/me",
         headers={"Authorization": f"Bearer {token_result['access_token']}"},
     ).json()
 
-    # Extrait l'email (mail est prioritaire, fallback sur userPrincipalName)
     email = graph.get("mail") or graph.get("userPrincipalName")
 
-    #  Vérifier le domaine de l'email
     if not _is_email_allowed(email):
         return Response(
             f"Accès refusé : domaine non autorisé. Domaines acceptés: {', '.join(sign_in_settings.allowed_domains)}",
             status_code=403,
         )
 
-    # Récupère le rôle de cet utilisateur depuis notre base de données
-    # Si l'utilisateur n'existe pas, il est créé avec le rôle "student"
     get_or_create_user(email)
 
-    # Construit l'objet utilisateur avec les infos Microsoft + notre rôle
     user = {
         "name": graph.get("displayName"),
         "email": email,
     }
 
-    # Stocke l'utilisateur en session Starlette (fonctionne en production)
     start_session(request.session, user["name"], user["email"])
 
-    # Optionnel : génère aussi un token de session pour fallback en dev
     session_token = str(uuid.uuid4())
     _user_sessions[session_token] = user
 
-    # Redirige vers la racine
     response = RedirectResponse(url=f"/")
 
-    # Code commenté : stockage du token en cookie sécurisé
-    # Utilisé uniquement en développement avec certificat auto-signé
-    # response.set_cookie(
-    #     key="session_token",
-    #     value=session_token,
-    #     httponly=True,            # Protégé contre le vol JavaScript
-    #     secure=True,              # Transmis uniquement en HTTPS
-    #     samesite="none",          # Pour les cross-site requests
-    # )
     return response
 
 
-# └───────────────────────────────────────────────────────────────────────────┘
-
-# ┌─ Fonction utilitaire : Récupérer l'utilisateur courant ─────────────────────┐
-
-
 def get_current_user(request: Request) -> dict | None:
-    """
-    Récupère l'utilisateur actuellement connecté
-
-    Mécanisme de fallback :
-    1. D'abord : session Starlette (fonctionne en production)
-    2. Sinon : cookie manuel (fallback pour dev local avec cert auto-signé)
-    3. Sinon : None (utilisateur non connecté)
-
-    Return : dict avec {"name", "email", "role"} ou None si pas connecté
-    """
-    # Essaie de récupérer l'utilisateur depuis la session Starlette
     user = request.session.get("user")
     if user:
         return user
 
-    # Fallback : essaie de récupérer depuis le cookie et la mémoire (dev local)
-    # session_token = request.cookies.get("session_token")
-    # if session_token and session_token in _user_sessions:
-    #     return _user_sessions[session_token]
-
-    # Aucune session trouvée
     return None
-
-
-# └───────────────────────────────────────────────────────────────────────────┘
-
-
-
-
-# └───────────────────────────────────────────────────────────────────────────┘
-
-# ┌─ Route 3/3 : Déconnexion ──────────────────────────────────────────────────┐
 
 
 @entra_router.get("/logout")
@@ -427,31 +267,20 @@ async def logout(request: Request):
     3. Efface le cookie de session
     4. Redirige vers le logout Microsoft pour nettoyer les cookies Microsoft
     """
-    # Efface la session en mémoire (optimisation pour dev)
     session_token = request.cookies.get("session_token")
     if session_token:
         _user_sessions.pop(session_token, None)
 
-    # Efface la session Starlette (détruit l'utilisateur stocké)
     end_session(request.session)
 
-    # Redirige vers le logout Microsoft pour déconnecter aussi de là-bas
-    # Les utilisateurs seront déconnectés de tous les services Microsoft
     response = RedirectResponse(
         f"{sign_in_settings.entra_authority}/oauth2/v2.0/logout?post_logout_redirect_uri={sign_in_settings.redirect_uri.split('/auth')[0]}"
     )
-    # Supprime le cookie de session (dev fallback)
     response.delete_cookie("session_token")
     return response
 
 
-# └───────────────────────────────────────────────────────────────────────────┘
-
-# ┌─ Connexion de développement (AUTH_MODE=dev) ───────────────────────────────┐
-
-
 def _name_from_email(email: str) -> str:
-    """Construit un nom affichable depuis le mail : bob.leponge@… → "Bob Leponge"."""
     local_part = email.split("@")[0].replace(".", " ").replace("_", " ")
     return " ".join(local_part.split()).title()
 
@@ -462,7 +291,6 @@ async def dev_login_redirect():
     return RedirectResponse("/dev/login")
 
 
-# Ordre d'affichage des groupes ; un rôle inconnu est ajouté à la fin
 _DEV_LOGIN_ROLE_ORDER = ["admin", "program_manager", "campus_manager", "facilitator", "student"]
 
 
@@ -536,7 +364,6 @@ async def dev_login(
 
     get_or_create_user(email)
 
-    # Une nouvelle connexion écrase la session : c'est ainsi qu'on change d'utilisateur
     request.session.clear()
     start_session(request.session, (name or "").strip() or _name_from_email(email), email)
     return RedirectResponse(url="/", status_code=303)
@@ -550,5 +377,3 @@ async def dev_logout(request: Request):
 
 
 router = dev_router if sign_in_settings.is_dev else entra_router
-
-# └───────────────────────────────────────────────────────────────────────────┘

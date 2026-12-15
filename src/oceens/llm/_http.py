@@ -1,5 +1,3 @@
-"""Requêtes HTTP communes aux adaptateurs : URL, authentification, envoi."""
-
 import time
 
 import requests
@@ -11,12 +9,10 @@ ANTHROPIC_VERSION = "2023-06-01"
 
 
 def _base(provider):
-    """Renvoie l'URL de base du fournisseur, sans slash final."""
     return (provider.base_url or "").rstrip("/")
 
 
 def build_url(provider, path):
-    """Concatène base_url et chemin sans dupliquer un éventuel préfixe `/v1`."""
     base = _base(provider)
     if path.startswith("/v1/") and base.endswith("/v1"):
         path = path[3:]
@@ -24,7 +20,6 @@ def build_url(provider, path):
 
 
 def build_headers(provider):
-    """En-têtes d'authentification propres à chaque fournisseur."""
     check_api_type(provider)
     key = resolve_api_key(provider)
     headers = {"Content-Type": "application/json"}
@@ -40,11 +35,6 @@ def build_headers(provider):
 
 
 def post(provider, path, payload, session, timeout):
-    """POST commun aux trois adaptateurs, avec chronométrage côté client.
-
-    Le chronomètre sert de repli quand le fournisseur n'expose pas de durée
-    (OpenAI et Anthropic) : mieux vaut une durée mesurée qu'un débit inventé.
-    """
     http = session or requests
     started = time.monotonic()
     response = http.post(

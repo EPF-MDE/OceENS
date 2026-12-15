@@ -1,10 +1,3 @@
-"""Agrégations et contexte pour la page de visualisation des résultats.
-
-Ce module calcule les statistiques d'un sondage (satisfaction campus/formation,
-score NPS de recommandation) et assemble le contexte complet consommé par le
-template de visualisation : sections, questions, options, comptages de réponses.
-"""
-
 from collections import defaultdict
 from typing import Any, Dict, Optional
 import json
@@ -31,8 +24,6 @@ from oceens.models import (
 logger = logging.getLogger("uvicorn.error")
 
 
-# Seuils de couleur par statistique : chaque seuil (max) → couleur affichée.
-# Ex: une satisfaction <=20 est rouge, <=50 orange, sinon verte.
 STAT_COLOR_THRESHOLDS = {
     "campus_satisfaction": {20: "red", 50: "orange", 100: "green"},
     "program_satisfaction": {20: "red", 50: "orange", 100: "green"},
@@ -41,19 +32,16 @@ STAT_COLOR_THRESHOLDS = {
 
 
 def _serialize_color_thresholds(stat_name: str) -> str:
-    """Sérialise en JSON les seuils de couleur d'une stat (pour stockage en base)."""
     return json.dumps(STAT_COLOR_THRESHOLDS[stat_name])
 
 
 def bilingual_text(text_fr: Optional[str], text_en: Optional[str]) -> str:
-    """Build the bilingual label displayed by the survey UI."""
     return (
         f'<text class="text_fr">{text_fr}</text> <text class="text_en">{text_en}</text>'
     )
 
 
 def _to_nps_score(value: Any) -> Optional[int]:
-    """Return a valid NPS answer (an integer from 0 to 10)."""
     try:
         score = float(str(value).replace(",", ".").strip())
     except (TypeError, ValueError):
@@ -65,7 +53,6 @@ def _to_nps_score(value: Any) -> Optional[int]:
 
 
 def _add_recommendation_response(container: Dict[str, Any], value: Any) -> None:
-    """Add one valid recommendation answer to the NPS counters."""
     score = _to_nps_score(value)
     if score is None:
         return
@@ -81,7 +68,6 @@ def _add_recommendation_response(container: Dict[str, Any], value: Any) -> None:
 
 
 def _calculate_nps(container: Dict[str, Any]) -> Optional[float]:
-    """Calculate % promoters - % detractors from accumulated answers."""
     response_count = container.get("nps_response_count", 0)
     if not response_count:
         return None
@@ -94,11 +80,6 @@ def _calculate_nps(container: Dict[str, Any]) -> Optional[float]:
 def _calculate_satisfaction_score(
     section: Dict[str, Any], submissions_count: int
 ) -> Optional[float]:
-    """Score de satisfaction d'une section = % de réponses positives.
-
-    None si aucune soumission ou si la section n'a pas de compteur de
-    satisfaction.
-    """
     if submissions_count <= 0 or "satisfaction_count" not in section:
         return None
     return 100 * section["satisfaction_count"] / submissions_count
@@ -107,12 +88,6 @@ def _calculate_satisfaction_score(
 def _calculate_survey_stats(
     sections: Dict[str, Dict[str, Any]], submissions_count: int, session:Session, sections_list:dict, survey_id:int
 ) -> Dict[str, float]:
-    """Calcule et persiste toutes les StatValue d'un sondage.
-
-    Pour chaque définition de Stat, selon son type de section : satisfaction
-    (types C=campus, P=programme) ou NPS (type R=recommandation). Les valeurs
-    obtenues sont enregistrées (merge) dans stat_values.
-    """
     stats = session.exec(select(Stat)).all()
 
     for stat in stats:
@@ -135,10 +110,6 @@ def _calculate_survey_stats(
 def _sync_survey_stats(
     session: Session, survey_id: int, stats: Dict[str, float]
 ) -> None:
-    """Synchronise les stats persistées d'un sondage avec celles recalculées.
-
-    Supprime les stats devenues obsolètes puis met à jour/insère les nouvelles.
-    """
     existing_stats = session.exec(
         select(Stat).where(Stat.survey_id == survey_id)
     ).all()
@@ -158,13 +129,6 @@ def _sync_survey_stats(
 
 
 def refresh_survey_stats(session: Session, survey_id: int) -> Dict[str, float]:
-    """Recalcule les statistiques d'un sondage fermé à partir des réponses.
-
-    Ne fait rien pour un sondage encore ouvert (status==1) ou inexistant.
-    Agrège les réponses de satisfaction et NPS par type de section, puis
-    délègue le calcul et la persistance à _calculate_survey_stats.
-    """
-    # Un sondage ouvert n'a pas de stats consolidées : on ne calcule rien
     survey_status = session.exec(
         select(Survey.status).where(Survey.survey_id == survey_id)
     ).first()
@@ -215,13 +179,6 @@ def refresh_survey_stats(session: Session, survey_id: int) -> Dict[str, float]:
 
 
 def _build_question(dic, data_row, options, options_value, submissions_sets):
-    """Agrège une ligne de réponse dans la structure de visualisation.
-
-    Appelée pour chaque réponse : met à jour l'histogramme de la question, les
-    compteurs de soumissions (dédoublonnés via submissions_sets), et les
-    compteurs métier (satisfaction, NPS, présence). Modifie `dic` en place.
-    """
-    # Normaliser le nom d'enseignant (Title Case) pour fusionner les variantes
     teacher_key = data_row["teacher"].title() if data_row["teacher"] else data_row["teacher"]
     if data_row["question_id"] not in dic["questions"].keys():
         dic["questions"][data_row["question_id"]] = {
@@ -235,7 +192,7 @@ def _build_question(dic, data_row, options, options_value, submissions_sets):
             "histo": (
                 {
                     o: 0 for o in options[data_row["question_id"]]
-                }  # If the question as dedicated options, init the histo with them
+                }
                 if data_row["question_id"] in options.keys()
                 else defaultdict(int)
             ),
@@ -252,31 +209,31 @@ def _build_question(dic, data_row, options, options_value, submissions_sets):
         not in submissions_sets[data_row["module_name"]][teacher_key][
             data_row["question_id"]
         ]
-    ):  # Memorizing submissions_set
+    ):
         submissions_sets[data_row["module_name"]][teacher_key][
             data_row["question_id"]
         ].add(data_row["submission_id"])
         dic["questions"][data_row["question_id"]][
             "question_submissions_count"
-        ] += 1  # Counting submissions
-    if data_row["question_type"] == "QCU_Satisfaction":  # SATIFACTION COUNT
+        ] += 1
+    if data_row["question_type"] == "QCU_Satisfaction":
         if "satisfaction_count" not in dic.keys():
             dic["satisfaction_count"] = 0
             dic["satisfaction_responses_count"] = 0
-        if options_value[data_row["option_id"]]["is_positive"]:  # Count the positive
+        if options_value[data_row["option_id"]]["is_positive"]:
             dic["satisfaction_count"] += 1
-        dic["satisfaction_responses_count"] += 1  # Total responses (fallback denominator)
+        dic["satisfaction_responses_count"] += 1
     if data_row["question_type"] == "NPS":
         _add_recommendation_response(dic, data_row["answer_value"])
-    if data_row["question_type"] == "QCU_Attendance":  # ATTENDANCE COUNT
+    if data_row["question_type"] == "QCU_Attendance":
         if "attendance_count" not in dic.keys():
             dic["attendance_count"] = 0
-        if options_value[data_row["option_id"]]["text"] == "Oui":  # Count the Yes
+        if options_value[data_row["option_id"]]["text"] == "Oui":
             dic["attendance_count"] += 1
     if data_row["option_id"]:
         dic["questions"][data_row["question_id"]]["histo"][
             options_value[data_row["option_id"]]["text"]
-        ] += 1  # Counting the number of appearance of each value
+        ] += 1
         if (
             options_value[data_row["option_id"]]["is_positive"]
             and options_value[data_row["option_id"]]["text"]
@@ -284,18 +241,13 @@ def _build_question(dic, data_row, options, options_value, submissions_sets):
         ):
             dic["questions"][data_row["question_id"]]["is_positive"].append(
                 options_value[data_row["option_id"]]["text"]
-            )  # Conversion from option_id to text_fr
+            )
     else:
         dic["questions"][data_row["question_id"]]["histo"][
             data_row["answer_value"]
-        ] += 1  # Counting the number of appearance of each value
+        ] += 1
 
 def _replace_brackets_in_question(question, program, row):
-    """Remplace les marqueurs [CAMPUS]/[FORMATION]/[ENSEIGNANT]/[MODULE] d'une question.
-
-    Permet des libellés de question génériques personnalisés à l'affichage avec
-    le contexte réel (nom du campus, de la formation, de l'enseignant, du module).
-    """
     if '[' in question:
         if program["campus"]:
             question = question.replace("[CAMPUS]", program["campus"])
@@ -308,16 +260,8 @@ def _replace_brackets_in_question(question, program, row):
     return question
 
 def get_visualisation_context2(survey_id: int) -> Optional[Dict[str, Any]]:
-    """Assemble tout le contexte de la page de visualisation d'un sondage.
-
-    Charge le sondage, sa formation, ses sections/questions/options et toutes
-    les réponses, puis agrège le tout (via _build_question) en une structure
-    prête à afficher. Renvoie None si le sondage n'existe pas.
-    """
     context = {}
     with Session(engine) as session:
-
-        # FETCH SURVEY AND PROGRAM
         survey_row = session.exec(
             select(Survey, Program)
             .join(Program, Program.code == Survey.program, isouter=True)
@@ -361,15 +305,8 @@ def get_visualisation_context2(survey_id: int) -> Optional[Dict[str, Any]]:
             or 0
         )
 
-        # END SURVEY AND PROGRAM
-
-        
-
-        # FETCH ANSWERS
-
         data = {}
 
-        # Fetch default options for each question_id
         options = {
             o[0]: json.loads(o[1])
             for o in session.exec(
@@ -384,7 +321,6 @@ def get_visualisation_context2(survey_id: int) -> Optional[Dict[str, Any]]:
             for o in session.exec(select(Option)).all()
         }
 
-        # Memorize submissions_set
         submissions_sets = defaultdict()
 
         rows = session.exec(
@@ -490,8 +426,6 @@ def get_visualisation_context2(survey_id: int) -> Optional[Dict[str, Any]]:
                     )
 
             else:  
-                
-                # section_type = S --> Simple
                 if "questions" not in data[data_row["section_name"]]:
                     data[data_row["section_name"]] = {"questions": {}}
                 _build_question(
@@ -502,8 +436,6 @@ def get_visualisation_context2(survey_id: int) -> Optional[Dict[str, Any]]:
                     submissions_sets,
                 )
 
-        # FETCH SUMMARY
-
         summary_rows = session.exec(select(Summary,Section.name, Module.name).select_from(Summary)
             .join(Module, Module.module_id == Summary.module_id, isouter=True)
             .join(Question, Question.question_id == Summary.question_id)
@@ -513,10 +445,6 @@ def get_visualisation_context2(survey_id: int) -> Optional[Dict[str, Any]]:
         for row in summary_rows:
             summary,section_name,module_name=row
             if summary.module_id:
-                # Le dictionnaire est indexé avec le nom normalisé (`.title()`,
-                # cf. teacher_key plus haut) alors que Summary.teacher recopie
-                # Answer.teacher brut : sans normalisation ici, la clé ne
-                # correspond pas et la synthèse est perdue.
                 teacher_key = summary.teacher.title() if summary.teacher else None
                 q = (
                     data.get(section_name, {})
@@ -530,9 +458,6 @@ def get_visualisation_context2(survey_id: int) -> Optional[Dict[str, Any]]:
             else:
                 q = data[section_name]["questions"][summary.question_id]
             if q is None:
-                # Cas connu : un module sans enseignant n'alimente jamais
-                # ["teachers"] (issue #29). On ignore la synthèse plutôt que de
-                # la rattacher à la question de l'itération précédente.
                 logger.warning(
                     "Synthèse %s ignorée : question %s introuvable "
                     "(section=%s, module=%s, enseignant=%r)",
@@ -562,10 +487,9 @@ def get_visualisation_context2(survey_id: int) -> Optional[Dict[str, Any]]:
             "detractors": recommendation_section.get("nps_detractor_count", 0),
         }
 
-        if survey.status != 1: #Not open 
+        if survey.status != 1:
             _calculate_survey_stats(
                 data, context["submissions_count"],session,sections_list,survey_id
             )
-        # END ANSWERS
 
     return context

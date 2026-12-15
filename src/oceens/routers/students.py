@@ -1,5 +1,3 @@
-"""Inscription et desinscription des etudiants a un sondage."""
-
 from dataclasses import asdict
 from typing import List
 from fastapi import APIRouter, Request
@@ -42,7 +40,6 @@ def add_survey_students(
     Valide chaque mail (format + domaine autorisé), crée les utilisateurs
     manquants à la volée, puis les inscrit comme respondents sans doublon.
     """
-    # Vérifier que l'utilisateur peut gérer les étudiants de ce sondage
     _, error = _get_survey_for_student_management(survey_id, request, session)
     if error:
         return error
@@ -121,7 +118,6 @@ def _get_survey_for_student_management(
     request: Request,
     session: SessionDep,
 ):
-    """Retourne le sondage si l'utilisateur peut gérer ses étudiants."""
     user, roles = require_roles(request, session, ["admin", "program_manager"])
     if user is None:
         return None, JSONResponse(
@@ -145,11 +141,6 @@ def _get_survey_for_student_management(
 
 
 def _get_survey_students_payload(session: SessionDep, survey_id: int) -> dict:
-    """Construit le payload JSON de la liste des étudiants d'un sondage.
-
-    Renvoie pour chaque étudiant son mail et s'il a répondu (has_answered),
-    plus le compte total.
-    """
     students = surveys.list_students(session, survey_id)
     return {
         "survey_id": survey_id,

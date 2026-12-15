@@ -1,22 +1,3 @@
-"""Grille tarifaire des modèles LLM (admin uniquement). Montants en euros.
-
-Les tarifs vivent en base plutôt qu'en dur dans le code : ils changent au gré
-des fournisseurs, et chaque déploiement peut brancher ses propres modèles.
-
-Deux composantes par tarif, additionnées au moment du calcul :
-
-- un forfait par génération, saisi en fourchette (le LLM de l'école coûte 2 à
-  5 centimes « tout inclus ») ;
-- un prix au million de tokens, pour les fournisseurs facturant à l'usage.
-
-Les fournisseurs publiant en dollars, le formulaire accepte les deux devises et
-convertit une fois pour toutes à l'enregistrement : tout ce qui est stocké est
-en euros.
-
-Aucun tarif n'est deviné : un modèle sans ligne ici est signalé comme non
-chiffrable par `oceens.services.llm_costs`, jamais estimé.
-"""
-
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
@@ -30,7 +11,6 @@ from oceens.core.settings_store import USD_TO_EUR_KEY, get_usd_to_eur, set_setti
 backend_router = APIRouter(tags=["Backend"], prefix="/backend")
 
 
-# Le code d'erreur, lu par la page, de chaque refus du paquet llm_catalog.
 _REFUSALS = {
     "reversed_range": "fourchette_inversee",
     "unknown_provider": "fournisseur_introuvable",
@@ -48,8 +28,6 @@ def backend_prices(request: Request, session: SessionDep):
     rows = [
         {
             "price": item.price,
-            # Un tarif sans fournisseur s'applique à tous : le libellé doit le
-            # dire, sinon la ligne paraît incomplète.
             "provider_name": (
                 item.provider.name
                 if item.provider
@@ -75,12 +53,6 @@ def backend_prices(request: Request, session: SessionDep):
 
 
 def _parse_amount(value):
-    """Convertit une saisie monétaire, en tolérant la virgule décimale.
-
-    Le formulaire est utilisé par des francophones : « 0,035 » doit être
-    accepté au même titre que « 0.035 », sinon la saisie échoue de façon
-    incompréhensible. Retourne `None` si la valeur n'est pas un nombre positif.
-    """
     if value is None:
         return None
     text = str(value).strip()
@@ -128,10 +100,10 @@ def save_price(
     flat_cost_max: str = Form("0"),
     input_price_per_mtok: str = Form("0"),
     output_price_per_mtok: str = Form("0"),
-    currency: str = Form("EUR"),  # devise de saisie : EUR ou USD
-    provider_id: str = Form(""),  # vide = tarif générique
+    currency: str = Form("EUR"),
+    provider_id: str = Form(""),
     note: str = Form(""),
-    price_id: str = Form(""),  # vide = création
+    price_id: str = Form(""),
 ):
     """Crée ou met à jour un tarif, en convertissant en euros si besoin.
 
@@ -160,11 +132,10 @@ def save_price(
         )
 
     try:
-        # Les montants d'abord : une fourchette inversée est refusée avant le reste.
         price_amounts = llm_catalog.PriceAmounts(**amounts)
         provider = int(provider_id) if provider_id.strip() else None
         if provider is not None:
-            llm_catalog.get_provider(session, provider)  # refusé avant de lire price_id
+            llm_catalog.get_provider(session, provider)
         llm_catalog.save_price(
             session,
             model=model,

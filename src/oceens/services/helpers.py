@@ -1,5 +1,3 @@
-"""Helpers metier partages : navigation, tri."""
-
 import re
 import unicodedata
 
@@ -38,7 +36,6 @@ DASHBOARD_NAVIGATION = (
 def get_dashboard_navigation(
     roles: list[str], current_dashboard: str
 ) -> list[dict[str, str]]:
-    """Retourne les autres dashboards accessibles pour les rôles fournis."""
     role_names = {role.split(":", 1)[0] for role in roles}
 
     if "admin" in role_names:
@@ -69,11 +66,6 @@ def get_dashboard_navigation(
 
 
 def parse_name(full_name: Optional[str], fallback_id: int) -> Dict[str, Optional[str]]:
-    """Découpe un nom complet en prénom / nom.
-
-    Le premier mot est le prénom, le reste le nom. Renvoie un dict avec un id
-    de repli si le nom est vide.
-    """
     if not full_name:
         return {"id": fallback_id, "firstname": None, "name": None}
     parts = full_name.strip().split()
@@ -83,16 +75,8 @@ def parse_name(full_name: Optional[str], fallback_id: int) -> Dict[str, Optional
 
 
 def teacher_sort_key(name: str) -> str:
-    """Clé de tri d'un nom d'enseignant, insensible à la casse et aux accents.
-
-    Normalise en retirant les accents (NFD + suppression des diacritiques) et
-    en compactant les espaces, pour trier "Éric" et "eric" au même endroit.
-    """
     normalized = unicodedata.normalize("NFD", name.casefold())
     without_accents = "".join(
         char for char in normalized if unicodedata.category(char) != "Mn"
     )
     return re.sub(r"\s+", " ", without_accents).strip()
-
-
-# ┌─ Gestion du cycle de vie (lifespan) ──────────────────────────────────┐

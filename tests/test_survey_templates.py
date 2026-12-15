@@ -1,5 +1,3 @@
-"""Les modèles de sondage : `oceens.survey_templates`."""
-
 import pytest
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, SQLModel, create_engine, select, text
@@ -14,7 +12,6 @@ USED, DRAFT, NAMELESS = 1, 2, 3
 
 @pytest.fixture
 def session(tmp_path):
-    # Un fichier, et non la mémoire : une session neuve n'y voit que ce qui est validé.
     engine = create_engine(f"sqlite:///{tmp_path}/test.db")
     SQLModel.metadata.create_all(engine)
     with Session(engine) as session:
@@ -39,7 +36,6 @@ def session(tmp_path):
 
 
 def saved(session, model):
-    """Les lignes d'une table par clé, relues dans une session neuve, sans leurs champs vides."""
     key = next(iter(model.__table__.primary_key)).name
     with Session(session.get_bind()) as fresh:
         rows = [row.model_dump(exclude_none=True) for row in fresh.exec(select(model)).all()]

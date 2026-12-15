@@ -1,10 +1,3 @@
-"""Le journal d'accès part à PostHog Logs, sans jamais la query string.
-
-Sous Entra, le retour de connexion est une requête
-`/auth/callback?code=…&state=…` : sa ligne ne doit pas emporter le code, quel
-que soit le logger qui l'écrit. Un serveur local tient lieu d'hôte PostHog.
-"""
-
 import gzip
 import logging
 import logging.config
@@ -39,7 +32,6 @@ class RecordingLogs(BaseHTTPRequestHandler):
 
 @pytest.fixture
 def sent_logs(monkeypatch):
-    """Branche les signaux comme sous uvicorn ; rend ce que PostHog Logs a reçu."""
     server = ThreadingHTTPServer(("127.0.0.1", 0), RecordingLogs)
     server.received = []
     threading.Thread(target=server.serve_forever, daemon=True).start()

@@ -1,5 +1,3 @@
-"""La liste des sondages d'un dashboard : `oceens.dashboards.survey_board`."""
-
 import pytest
 from sqlmodel import Session, SQLModel, create_engine
 

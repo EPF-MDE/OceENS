@@ -1,5 +1,3 @@
-"""Les étudiants conviés à un sondage : `oceens.surveys`."""
-
 import pytest
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, SQLModel, create_engine, select, text
@@ -33,7 +31,6 @@ def session(tmp_path):
 
 
 def saved(session):
-    """Les comptes et les invitations, relus dans une session neuve."""
     with Session(session.get_bind()) as fresh:
         return (
             fresh.exec(select(User.user_id, User.mail).order_by(User.user_id)).all(),

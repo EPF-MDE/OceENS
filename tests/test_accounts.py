@@ -1,5 +1,3 @@
-"""Les utilisateurs, leurs rôles et la règle du mail : `oceens.accounts`."""
-
 import json
 import os
 import subprocess
@@ -32,7 +30,6 @@ def session(tmp_path):
 
 
 def saved(session):
-    """Les comptes et leurs rôles, relus dans une session neuve."""
     with Session(session.get_bind()) as fresh:
         return {
             user.mail: sorted(fresh.exec(select(Role.role).where(Role.user_id == user.user_id)))
@@ -89,7 +86,6 @@ EPF = ["epf.fr", "epfedu.fr"]
 def test_an_entered_email_and_a_sign_in_fall_back_to_different_domains(
     tmp_path, mode, allowed_domains, entered, signing_in
 ):
-    """`ALLOWED_DOMAINS` est lu à l'import : chaque cas tourne dans un processus neuf."""
     env = {name: value for name, value in os.environ.items() if name != "ALLOWED_DOMAINS"}
     env |= {
         "AUTH_MODE": mode, "LOCAL_DATABASE_DIR": str(tmp_path), "PYTHON_DOTENV_DISABLED": "1",
@@ -140,7 +136,7 @@ def test_a_user_whose_role_cannot_be_saved_is_not_saved_either(session):
     refuse_new_roles(session)
     with pytest.raises(IntegrityError):
         create_user(session, "new@epf.fr")
-    session.commit()  # rien ne doit rester en attente dans la session de l'appelant
+    session.commit()
     assert saved(session) == before
 
 

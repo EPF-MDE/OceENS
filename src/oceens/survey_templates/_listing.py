@@ -1,5 +1,3 @@
-"""La liste des modèles, avec leur contenu et les sondages qui s'en servent."""
-
 from collections import defaultdict
 from dataclasses import dataclass
 
@@ -10,16 +8,12 @@ from oceens.models import Question, Section, Survey, Template
 
 @dataclass(frozen=True)
 class SectionDetails:
-    """Une section et ses questions."""
-
     section: Section
     questions: list[Question]
 
 
 @dataclass(frozen=True)
 class TemplateDetails:
-    """Un modèle, ses sections dans l'ordre d'affichage et ses sondages."""
-
     template: Template
     in_use: bool
     sections: list[SectionDetails]
@@ -27,8 +21,6 @@ class TemplateDetails:
 
 
 def list_templates(session: Session) -> list[TemplateDetails]:
-    """Renvoie tous les modèles, par identifiant."""
-    # Une requête par table, plutôt qu'une par modèle et par section.
     templates = session.exec(select(Template).order_by(Template.template_id)).all()
     sections = session.exec(select(Section).order_by(Section.template_id, Section.order)).all()
     questions = session.exec(select(Question).order_by(Question.section_id, Question.question_id)).all()

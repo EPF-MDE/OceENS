@@ -1,5 +1,3 @@
-"""Les prompts du catalogue LLM : `oceens.llm_catalog`."""
-
 import pytest
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, SQLModel, create_engine, select, text
@@ -17,8 +15,6 @@ URL = {"api_type": "openai", "base_url": "https://llm.test"}
 
 @pytest.fixture
 def session(tmp_path):
-    """Le prompt LOST sert à une synthèse dont le sondage n'existe plus."""
-    # Un fichier, et non la mémoire : une session neuve n'y voit que ce qui est validé.
     engine = create_engine(f"sqlite:///{tmp_path}/test.db")
     SQLModel.metadata.create_all(engine)
     with Session(engine) as session:
@@ -39,7 +35,6 @@ def session(tmp_path):
 
 
 def saved(session):
-    """Les prompts par clé, relus dans une session neuve, sans leurs champs vides."""
     with Session(session.get_bind()) as fresh:
         rows = [row.model_dump(exclude_none=True) for row in fresh.exec(select(Prompt)).all()]
     return {row.pop("prompt_id"): row for row in rows}
@@ -118,6 +113,5 @@ def test_a_database_failure_is_rolled_back_and_raised(session, event, act):
     session.commit()
     with pytest.raises(IntegrityError):
         act(session)
-    # Sans rollback, la session refuserait cette lecture.
     assert len(session.exec(select(Prompt)).all()) == 3
     assert saved(session) == prompts

@@ -1,5 +1,3 @@
-"""Le refus commun à tout le paquet."""
-
 from typing import Literal
 
 Reason = Literal[
@@ -14,13 +12,6 @@ Reason = Literal[
 
 
 class QuestionnaireError(Exception):
-    """Demande refusée : rien n'a été écrit.
-
-    `question_ids` porte, triées, les questions en cause quand `reason` vaut
-    "unknown_questions" ; quand il vaut "invalid_option", la question, et
-    `option_id` l'option.
-    """
-
     def __init__(
         self, reason: Reason, question_ids: list[int] | None = None, option_id: int | None = None
     ):

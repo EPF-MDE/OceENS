@@ -1,5 +1,3 @@
-"""Fournisseur LLM par défaut, créé par `seed_llm_providers` sur une base vide."""
-
 import pytest
 from sqlmodel import Session, SQLModel, create_engine, select
 

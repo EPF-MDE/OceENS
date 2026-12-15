@@ -1,5 +1,3 @@
-"""Les sondages d'un étudiant : `oceens.dashboards.student_surveys`."""
-
 import pytest
 from sqlmodel import Session, SQLModel, create_engine
 
@@ -53,7 +51,6 @@ def test_a_survey_whose_program_is_missing_has_no_campus(session):
     (OPEN, None, (False, False, False), False),
     (OPEN, "2025-01-10", (False, False, True), True),
     (CLOSED, None, (True, False, False), True),
-    # Affichés comme fermés, ils restent pourtant à remplir
     (DRAFT, None, (True, True, False), False),
     (GENERATING, None, (True, False, False), False),
 ])

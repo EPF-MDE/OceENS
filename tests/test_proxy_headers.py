@@ -1,13 +1,3 @@
-"""Derrière un proxy qui termine TLS, les pages lient leurs fichiers en HTTPS.
-
-Les templates lient leurs CSS par `url_for('static', …)`, une URL absolue
-construite avec le schéma que voit l'application. Derrière le proxy, ce schéma
-est `http`, sauf si uvicorn lit `X-Forwarded-Proto`, ce qu'il ne fait que pour
-les adresses de `FORWARDED_ALLOW_IPS`. Les requêtes de test viennent de
-l'adresse `testclient` : comme un proxy dans un conteneur, il n'est jamais
-`127.0.0.1`.
-"""
-
 import asyncio
 import re
 from pathlib import Path
@@ -22,7 +12,6 @@ BEHIND_TLS = {"X-Forwarded-Proto": "https", "X-Forwarded-For": "203.0.113.7"}
 
 
 def served_by_run(monkeypatch, forwarded_allow_ips):
-    """L'application telle que `run()` la sert, avec ce réglage."""
     if forwarded_allow_ips is None:
         monkeypatch.delenv("FORWARDED_ALLOW_IPS", raising=False)
     else:
@@ -33,7 +22,6 @@ def served_by_run(monkeypatch, forwarded_allow_ips):
 
 
 def get(app, path, headers):
-    """Une requête HTTP sur `app`, envoyée telle qu'uvicorn la lui passe."""
     scope = {
         "type": "http",
         "asgi": {"version": "3.0"},
@@ -72,7 +60,6 @@ def stylesheets(app, headers=None):
 
 
 def image_forwarded_allow_ips():
-    """La valeur de `FORWARDED_ALLOW_IPS` que l'image fixe."""
     match = re.search(r'FORWARDED_ALLOW_IPS="([^"]*)"', DOCKERFILE.read_text())
     assert match, "le Dockerfile ne fixe pas FORWARDED_ALLOW_IPS"
     return match.group(1)

@@ -1,18 +1,12 @@
-"""Adaptateur `anthropic` : `/v1/messages`."""
-
 from oceens.llm._errors import error_metadata
 from oceens.llm._http import post
 from oceens.llm._metadata import build_metadata
 
 
-# Anthropic impose `max_tokens`. Les synthèses de verbatims sont courtes ;
-# 4096 laisse de la marge sans autoriser une réponse hors de proportion.
 DEFAULT_MAX_TOKENS = 4096
 
 
 def ask(provider, model, prompt, session, timeout, seed, max_tokens):
-    # Anthropic n'expose pas de paramètre `seed` : la reproductibilité est
-    # approchée par température nulle.
     payload = {
         "model": model,
         "max_tokens": max_tokens or DEFAULT_MAX_TOKENS,
@@ -33,7 +27,7 @@ def ask(provider, model, prompt, session, timeout, seed, max_tokens):
     usage = data.get("usage") or {}
     metadata = build_metadata(
         model=data.get("model") or model,
-        created_at=None,  # non fourni par l'API
+        created_at=None,
         duration_s=elapsed,
         eval_count=usage.get("output_tokens"),
         prompt_count=usage.get("input_tokens"),

@@ -588,7 +588,11 @@ OceENS/
 │   └── architecture.yml          #   The boundary rule, run on every push and pull request
 │
 ├── scripts/
-│   └── check_cycles.py           #   Rejects import cycles between packages and loose modules
+│   ├── check_cycles.py           #   Rejects import cycles between packages and loose modules
+│   └── check_comments.py         #   Rejects a new comment or docstring
+│
+├── lint-rules/
+│   └── comments-baseline.json    #   How many comments and docstrings each Python file may hold
 │
 ├── docs/
 │   ├── smoke-test.md             #   Manual validation procedure (behaviour is not in CI)
@@ -616,7 +620,7 @@ OceENS/
     │   └── seed.py                #     Initial data and program synchronisation
     │
     ├── models/                    # SQLModel schema, one file per table
-    │   ├── __init__.py            #     Re-exports every class (see its docstring)
+    │   ├── __init__.py            #     Re-exports every class
     │   └── User.py, Survey.py, ...
     │
     ├── routers/                   # Routes split by business domain
@@ -789,6 +793,17 @@ uv run python scripts/check_cycles.py
 No import may reach past a package's public surface, and no two packages may depend on
 each other. **[src/oceens/README.md](src/oceens/README.md)** states the rule and how to
 write an interface that satisfies it.
+
+A third check keeps comments and docstrings out of the Python code:
+
+```
+uv run python scripts/check_comments.py
+```
+
+It fails when a file holds more of them than `lint-rules/comments-baseline.json` allows, or
+fewer: lower the entry then. A decision goes into `docs/adr/`, the meaning of a term into
+`GLOSSARY.md`, a known shortcut into an issue. What remains are the routes' docstrings, which
+FastAPI publishes in `/docs`.
 
 ---
 

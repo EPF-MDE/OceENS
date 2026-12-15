@@ -1,6 +1,4 @@
-﻿"""Administration des fournisseurs LLM."""
-
-from fastapi import APIRouter, Form, Request
+﻿from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from requests.exceptions import RequestException
 from oceens import llm_catalog
@@ -29,16 +27,13 @@ def backend_providers(request: Request, session: SessionDep):
     - Nombre de prompts qui utilisent ce fournisseur
     - Boutons Ã‰diter/Supprimer (supprimer bloquÃ© si prompts utilisent ce fournisseur)
     """
-    # 1. VÃ©rifier que l'utilisateur est connectÃ©
     user, roles = signed_in_user(request, session)
     if not user:
         return RedirectResponse(url="/")
 
-    # 2. VÃ©rifier que c'est un admin - sinon le rediriger
     if "admin" not in roles:
         return RedirectResponse(url="/")
 
-    # 3. Chaque fournisseur, avec ce que la page affiche en plus
     provider_data = [
         {
             "provider": item.provider,
@@ -48,7 +43,6 @@ def backend_providers(request: Request, session: SessionDep):
         for item in llm_catalog.list_providers(session)
     ]
 
-    # 4. Renvoyer le template HTML avec les donnÃ©es
     return templates.TemplateResponse(request, "backend/llm/providers.html", {
         "request": request,
         "providers": provider_data,
@@ -80,7 +74,6 @@ REFUSED_KEY_NAME = (
 def _refused_form(
     request: Request, provider, refusal: llm_catalog.CatalogError, name_taken: str
 ) -> HTMLResponse:
-    """Le formulaire, avec le texte du refus (400)."""
     errors = {"refused_key_name": REFUSED_KEY_NAME, "name_taken": name_taken}
     return templates.TemplateResponse(request, "backend/llm/provider_form.html", {
         "request": request,
@@ -93,12 +86,12 @@ def _refused_form(
 def create_provider(
     request: Request,
     session: SessionDep,
-    name: str = Form(...),  # LibellÃ© du fournisseur (ex: "OpenAI")
-    api_type: str = Form(...),  # Type: "ollama", "openai", ou "anthropic"
-    base_url: str = Form(...),  # URL racine (ex: https://api.openai.com)
-    api_key_env: str = Form(...),  # Nom var env (ex: OPENAI_API_KEY)
-    default_model: str = Form(""),  # ModÃ¨le par dÃ©faut (optionnel)
-    is_active: bool = Form(False),  # Fournisseur actif ou pas?
+    name: str = Form(...),
+    api_type: str = Form(...),
+    base_url: str = Form(...),
+    api_key_env: str = Form(...),
+    default_model: str = Form(""),
+    is_active: bool = Form(False),
 ):
     """CrÃ©e un nouveau fournisseur LLM aprÃ¨s validation.
 
@@ -107,16 +100,13 @@ def create_provider(
     2. Enregistrer, ou renvoyer le formulaire avec le texte du refus
     3. Rediriger vers la liste avec message de succÃ¨s
     """
-    # 1. AUTHENTIFICATION
     user, roles = signed_in_user(request, session)
     if not user:
         return RedirectResponse(url="/")
 
-    # VÃ©rifier admin - sinon refuser avec 403 (Forbidden)
     if "admin" not in roles:
         return RedirectResponse(url="/", status_code=403)
 
-    # 2. VALIDATION ET ENREGISTREMENT
     try:
         llm_catalog.save_provider(
             session,
@@ -130,9 +120,6 @@ def create_provider(
     except llm_catalog.CatalogError as refusal:
         return _refused_form(request, None, refusal, f"Un fournisseur nommÃ© '{name}' existe dÃ©jÃ ")
 
-    # 3. REDIRECTION
-    # Redirection 303 (See Other) vers la liste avec paramÃ¨tre de succÃ¨s
-    # Le paramÃ¨tre ?success=created permet au template d'afficher un message
     return RedirectResponse(url="/backend/providers?success=created", status_code=303)
 
 
@@ -143,7 +130,6 @@ def backend_provider_edit(request: Request, provider_id: int, session: SessionDe
     RÃ©utilise le mÃªme template que la crÃ©ation, mais en lui passant le
     fournisseur Ã  modifier (le template bascule alors en mode Ã©dition).
     """
-    # 1. AUTHENTIFICATION + contrÃ´le admin
     user, roles = signed_in_user(request, session)
     if not user:
         return RedirectResponse(url="/")
@@ -151,7 +137,6 @@ def backend_provider_edit(request: Request, provider_id: int, session: SessionDe
     if "admin" not in roles:
         return RedirectResponse(url="/")
 
-    # 2. Charger le fournisseur ; introuvable â†’ retour Ã  la liste avec erreur
     try:
         provider = llm_catalog.get_provider(session, provider_id)
     except llm_catalog.CatalogError:
@@ -159,7 +144,6 @@ def backend_provider_edit(request: Request, provider_id: int, session: SessionDe
             url="/backend/providers?error=introuvable", status_code=303
         )
 
-    # 3. Afficher le formulaire prÃ©-rempli avec le fournisseur
     return templates.TemplateResponse(request, "backend/llm/provider_form.html", {
         "request": request,
         "provider": provider,
@@ -171,12 +155,12 @@ def update_provider(
     request: Request,
     provider_id: int,
     session: SessionDep,
-    name: str = Form(...),  # LibellÃ© du fournisseur (ex: "OpenAI")
-    api_type: str = Form(...),  # Type: "ollama", "openai", ou "anthropic"
-    base_url: str = Form(...),  # URL racine (ex: https://api.openai.com)
-    api_key_env: str = Form(...),  # Nom var env (ex: OPENAI_API_KEY)
-    default_model: str = Form(""),  # ModÃ¨le par dÃ©faut (optionnel)
-    is_active: bool = Form(False),  # Fournisseur actif ou pas?
+    name: str = Form(...),
+    api_type: str = Form(...),
+    base_url: str = Form(...),
+    api_key_env: str = Form(...),
+    default_model: str = Form(""),
+    is_active: bool = Form(False),
 ):
     """Met Ã  jour un fournisseur LLM existant aprÃ¨s validation.
 
@@ -186,16 +170,13 @@ def update_provider(
     3. Enregistrer, ou renvoyer le formulaire avec le texte du refus
     4. Rediriger vers la liste avec message de succÃ¨s
     """
-    # 1. AUTHENTIFICATION
     user, roles = signed_in_user(request, session)
     if not user:
         return RedirectResponse(url="/")
 
-    # VÃ©rifier admin - sinon refuser avec 403 (Forbidden)
     if "admin" not in roles:
         return RedirectResponse(url="/", status_code=403)
 
-    # 2. Charger le fournisseur Ã  modifier
     try:
         provider = llm_catalog.get_provider(session, provider_id)
     except llm_catalog.CatalogError:
@@ -203,7 +184,6 @@ def update_provider(
             url="/backend/providers?error=introuvable", status_code=303
         )
 
-    # 3. VALIDATION ET ENREGISTREMENT
     try:
         llm_catalog.save_provider(
             session,
@@ -218,7 +198,6 @@ def update_provider(
     except llm_catalog.CatalogError as refusal:
         return _refused_form(request, provider, refusal, f"Un autre fournisseur nommÃ© '{name}' existe dÃ©jÃ ")
 
-    # 4. REDIRECTION vers la liste avec message de succÃ¨s
     return RedirectResponse(url="/backend/providers?success=updated", status_code=303)
 
 
@@ -230,7 +209,6 @@ def delete_provider(request: Request, provider_id: int, session: SessionDep):
     on refuse la suppression tant qu'au moins un prompt pointe sur ce
     fournisseur, pour ne pas casser la configuration de ces prompts.
     """
-    # 1. AUTHENTIFICATION + contrÃ´le admin
     user, roles = signed_in_user(request, session)
     if not user:
         return RedirectResponse(url="/")
@@ -238,14 +216,12 @@ def delete_provider(request: Request, provider_id: int, session: SessionDep):
     if "admin" not in roles:
         return RedirectResponse(url="/", status_code=403)
 
-    # 2. SUPPRESSION
     try:
         llm_catalog.delete_provider(session, provider_id)
     except llm_catalog.CatalogError as refusal:
         error = "introuvable" if refusal.reason == "unknown_provider" else "utilise_par_prompt"
         return RedirectResponse(url=f"/backend/providers?error={error}", status_code=303)
 
-    # 3. REDIRECTION vers la liste avec message de succÃ¨s
     return RedirectResponse(url="/backend/providers?success=deleted", status_code=303)
 
 
@@ -265,7 +241,6 @@ def test_provider(request: Request, provider_id: int, session: SessionDep):
     annoncÃ© explicitement â€” c'est justement l'information dont l'administrateur
     a besoin, et elle ne rÃ©vÃ¨le aucun secret.
     """
-    # 1. AUTHENTIFICATION + contrÃ´le admin
     user, roles = signed_in_user(request, session)
     if not user:
         return JSONResponse({"ok": False, "error": "Non authentifiÃ©."}, status_code=401)
@@ -273,36 +248,29 @@ def test_provider(request: Request, provider_id: int, session: SessionDep):
     if "admin" not in roles:
         return JSONResponse({"ok": False, "error": "AccÃ¨s refusÃ©."}, status_code=403)
 
-    # 2. Charger le fournisseur
     try:
         provider = llm_catalog.get_provider(session, provider_id)
     except llm_catalog.CatalogError:
         return JSONResponse({"ok": False, "error": "Fournisseur introuvable."}, status_code=404)
 
-    # 3. Tenter de lister les modÃ¨les (test de connexion en lecture)
     try:
         models = list_models(provider)
     except LLMConfigError as error:
-        # Mauvaise config (clÃ© absente/non autorisÃ©e, type d'API inconnu)
         logger.warning("Test fournisseur %s : config invalide : %s", provider.name, error)
         return JSONResponse(
             {"ok": False, "error": "Configuration invalide (voir les logs serveur)."}
         )
     except RequestException as error:
-        # Serveur injoignable, timeout, rÃ©ponse HTTP en erreur
         logger.warning("Test fournisseur %s : serveur injoignable : %s", provider.name, error)
         return JSONResponse(
             {"ok": False, "error": "Serveur injoignable (voir les logs serveur)."}
         )
     except Exception:
-        # Filet de sÃ©curitÃ© : rien ne doit fuiter vers le navigateur
         logger.exception("Test fournisseur %s : erreur inattendue", provider.name)
         return JSONResponse(
             {"ok": False, "error": "Erreur inattendue (voir les logs serveur)."}
         )
 
-    # 4. Le fournisseur rÃ©pond. Reste Ã  savoir s'il accepte de gÃ©nÃ©rer : on
-    #    ping le modÃ¨le par dÃ©faut, ou Ã  dÃ©faut le premier modÃ¨le exposÃ©.
     model = provider.default_model or (models[0] if models else None)
     if not model:
         return JSONResponse({
@@ -331,11 +299,6 @@ def test_provider(request: Request, provider_id: int, session: SessionDep):
 
     if not ok:
         logger.warning("Ping fournisseur %s (%s) : %s", provider.name, kind, message)
-        # Une clÃ© refusÃ©e est un problÃ¨me de configuration : le message du
-        # fournisseur peut citer la clÃ© envoyÃ©e, il reste donc dans les logs.
-        # Les autres cas (crÃ©dit, dÃ©bit, modÃ¨le, panne) ne rÃ©vÃ¨lent rien et
-        # gagnent Ã  Ãªtre affichÃ©s tels quels. `kind` permet au navigateur de
-        # distinguer le crÃ©dit Ã©puisÃ©, bloquant, d'un dÃ©bit passager.
         client_error = (
             "ClÃ© d'API refusÃ©e par le fournisseur (voir les logs serveur)."
             if kind == ERROR_AUTH
@@ -343,5 +306,4 @@ def test_provider(request: Request, provider_id: int, session: SessionDep):
         )
         return JSONResponse({"ok": False, "kind": kind, "error": client_error})
 
-    # 5. SuccÃ¨s complet : la connexion rÃ©pond et le compte peut gÃ©nÃ©rer.
     return JSONResponse({"ok": True, "count": len(models), "model": model})

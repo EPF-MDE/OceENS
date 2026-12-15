@@ -5,13 +5,6 @@ from sqlmodel import Field, SQLModel
 
 
 class LLMProvider(SQLModel, table=True):
-    """Configuration *non secrète* d'un fournisseur LLM.
-
-    La clé d'API n'est jamais stockée ici : seule `api_key_env` est persistée,
-    c'est-à-dire le *nom* de la variable d'environnement qui porte la clé. La
-    valeur est résolue à l'appel via `os.getenv()`.
-    """
-
     __tablename__ = "llm_providers"
 
     provider_id: Optional[int] = Field(

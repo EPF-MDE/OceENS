@@ -10,7 +10,8 @@ This document serves as the authoritative guide for any agent (human or AI) work
 ## 2. The Golden Rules of OceENS Development
 1.  **Tests are Mandatory**: No feature is "Done" until a corresponding test exists and passes in `tests/`.
 2.  **Linting is Non-Negotiable**: All code must pass `ruff` checks before being considered for commit.
-3.  **Doc-Sync**: If you change `pyproject.toml` (then `uv lock`), `.env`, or a function signature, update the documentation immediately.
+3.  **No Comments in Python**: `uv run python scripts/check_comments.py` must pass. Decisions go into `docs/adr/`, terms into `GLOSSARY.md`.
+4.  **Doc-Sync**: If you change `pyproject.toml` (then `uv lock`), `.env`, or a function signature, update the documentation immediately.
 
 ## 3. Workflow: The Main Flow (Idea $\to$ Ship)
 1.  **Exploration/Grilling**: Use `/grill-with-docs` to refine requirements and build a shared vocabulary in `GLOSSARY.md`.

@@ -1,10 +1,3 @@
-"""La clé d'un fournisseur : quand elle est là, et quel nom peut la porter.
-
-La page d'administration et les appels au fournisseur suivent la même règle.
-L'application tourne ici en `AUTH_MODE=dev`, sur la base temporaire de
-`conftest.py`.
-"""
-
 import re
 import threading
 import time
@@ -20,12 +13,10 @@ from oceens.llm import has_api_key, is_allowed_api_key_env
 
 @pytest.fixture(scope="module")
 def admin():
-    """Une session HTTP d'administrateur, et l'adresse de l'application."""
     from oceens.core.database import engine
     from oceens.main import app
     from oceens.models import Role, User
 
-    # Sans `log_config`, uvicorn garde les logs que les autres tests observent.
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_config=None))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()

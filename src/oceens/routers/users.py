@@ -1,5 +1,3 @@
-"""Gestion des roles utilisateurs."""
-
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
@@ -12,12 +10,10 @@ from typing import List
 router = APIRouter(tags=["API"], prefix="/api")
 
 
-# Corps de requête PUT : la nouvelle liste de rôles à appliquer
 class RoleUpdate(BaseModel):
     roles: List[str]
 
 
-# Corps de requête POST : le mail de l'utilisateur à créer
 class UserCreate(BaseModel):
     email: str
 
@@ -29,7 +25,6 @@ def create_user(request: Request, body: UserCreate, session: SessionDep):
     Réservé aux admins. Valide le format du mail et son domaine (mêmes règles
     que l'inscription des étudiants), refuse les doublons.
     """
-    # ── Sécurité : admin uniquement ──
     user,roles = require_roles(request, session, ["admin"])
     if user is None:
         return JSONResponse(
@@ -60,7 +55,6 @@ def update_user_role(
     request: Request, user_id: int, body: RoleUpdate, session: SessionDep
 ):
     """Remplace l'ensemble des rôles d'un utilisateur (admin uniquement)."""
-    # ── Sécurité : seul un Admin peut modifier les rôles ──
     admin,roles = require_roles(request, session, ["admin"])
     if admin is None:
         return JSONResponse(
@@ -78,7 +72,7 @@ def update_user_role(
             )
         return JSONResponse(
             content={"detail": f"Rôle invalide : '{refusal.role}'"},
-            status_code=422,  # 422 = données non traitables
+            status_code=422,
         )
 
     return {"user_id": user.user_id, "mail": user.mail, "roles": body.roles}

@@ -1,5 +1,3 @@
-"""Qui est connecté, et avec quels rôles : `oceens.core.security.signed_in_user`."""
-
 import pytest
 from fastapi import Request
 from sqlmodel import Session, SQLModel, create_engine

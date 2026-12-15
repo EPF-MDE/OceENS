@@ -1,9 +1,3 @@
-"""Une session inutilisée pendant 6 heures est finie ; une session utilisée reste ouverte.
-
-L'horloge est celle qui date le cookie de session (`itsdangerous`), avancée à
-la main. `AUTH_MODE` est lu à l'import : chaque mode tourne dans un processus neuf.
-"""
-
 import os
 import subprocess
 import sys
@@ -78,6 +72,4 @@ def probe(tmp_path, auth_mode):
 
 @pytest.mark.parametrize("auth_mode", ["dev", "entra"])
 def test_a_session_idle_for_six_hours_ends(tmp_path, auth_mode):
-    # Connecté : `/` redirige vers le dashboard (307). Fini : `/` montre la connexion (200).
-    # Deux visites à 5 h 59 d'intervalle gardent la session, 11 h 58 après la connexion.
     assert probe(tmp_path, auth_mode) == f"RESULT {auth_mode} 21600 307 307 200"

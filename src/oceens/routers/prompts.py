@@ -1,5 +1,3 @@
-"""Administration des prompts LLM."""
-
 from typing import Optional
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -8,16 +6,9 @@ from oceens.core.database import SessionDep
 from oceens.core.dependencies import templates
 from oceens.core.security import signed_in_user
 
-# Deux routeurs : /api pour les mutations (form/fetch), /backend pour les pages
 api_router = APIRouter(tags=["API"], prefix="/api")
 backend_router = APIRouter(tags=["Backend"], prefix="/backend")
 
-# NB : chaque route ci-dessous répète le même contrôle d'accès admin :
-#   1. signed_in_user → connecté, et avec quels rôles ?
-#   2. l'utilisateur est-il "admin" ?
-#   3. sinon redirection vers l'accueil.
-
-# Le texte de chaque refus du paquet llm_catalog, pour les pages et les formulaires.
 _REFUSALS = {
     "unknown_prompt": "Prompt+introuvable.",
     "prompt_in_use": "Ce+prompt+est+utilisé+par+des+synthèses+existantes+et+ne+peut+pas+être+modifié.",
@@ -31,11 +22,9 @@ def _refused(refusal: llm_catalog.CatalogError, status_code: int = 303) -> Redir
 
 
 def _active_providers(session) -> list:
-    """Fournisseurs actifs proposés dans le <select> du formulaire."""
     return [item.provider for item in llm_catalog.list_providers(session, active_only=True)]
 
 
-# ┌─ Pages : Gestion des prompts (admin only) ──────────────────────────┐
 @backend_router.get("/prompts", response_class=HTMLResponse)
 def backend_prompts(request: Request, session: SessionDep):
     """Page listant tous les prompts + les sondages qui les utilisent."""
@@ -54,7 +43,6 @@ def backend_prompts(request: Request, session: SessionDep):
         context={
             "user": user,
             "prompts": [item.prompt for item in prompts],
-            # Sert à afficher où le prompt est utilisé et à bloquer sa modification
             "prompt_surveys": {item.prompt.prompt_id: item.surveys for item in prompts if item.surveys},
             "success": request.query_params.get("success"),
             "error": request.query_params.get("error"),
@@ -104,15 +92,8 @@ def backend_prompt_edit(request: Request, prompt_id: int, session: SessionDep):
         context={"user": user, "prompt": prompt, "providers": _active_providers(session)},
     )
 
-# └────────────────────────────────────────────────────────────────────┘
-
 
 def _parse_provider_id(raw: Optional[str]) -> Optional[int]:
-    """Convertit la valeur du <select> fournisseur en int ou None.
-
-    Le formulaire envoie "" pour l'option « Par défaut » : on la traduit en
-    None (repli sur le fournisseur par défaut côté daemon).
-    """
     if not raw or not raw.strip():
         return None
     try:
@@ -121,7 +102,6 @@ def _parse_provider_id(raw: Optional[str]) -> Optional[int]:
         return None
 
 
-# ┌─ API : CRUD Prompts via formulaires HTML (admin only) ──────────────┐
 @api_router.post("/prompts")
 def create_prompt(
     request: Request,
@@ -217,5 +197,3 @@ def delete_prompt(request: Request, prompt_id: int, session: SessionDep):
         return JSONResponse({"error": "Erreur lors de la suppression."}, status_code=500)
 
     return JSONResponse({"ok": True})
-
-# └────────────────────────────────────────────────────────────────────┘

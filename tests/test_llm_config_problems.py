@@ -1,5 +1,3 @@
-"""`config_problems` : ce qui empêchera un fournisseur de servir, sans l'appeler."""
-
 from types import SimpleNamespace
 
 from oceens.llm import config_problems

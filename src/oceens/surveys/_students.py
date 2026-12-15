@@ -1,5 +1,3 @@
-"""Les étudiants conviés à un sondage."""
-
 from dataclasses import dataclass
 
 from sqlmodel import Session, func, select
@@ -12,26 +10,18 @@ from oceens.surveys._survey import get_survey
 
 @dataclass(frozen=True)
 class SurveyStudent:
-    """Un étudiant convié, et s'il a déjà répondu."""
-
     mail: str
     has_answered: bool
 
 
 @dataclass(frozen=True)
 class AddedStudents:
-    """Ce que l'ajout a fait, un mail répété ne comptant qu'une fois."""
-
     added: int
     already_assigned: int
     users_created: int
 
 
 def list_students(session: Session, survey_id: int) -> list[SurveyStudent]:
-    """Renvoie les étudiants conviés, par mail ; un compte sans mail est omis.
-
-    Refuse un sondage inconnu ("unknown_survey").
-    """
     get_survey(session, survey_id)
     rows = session.exec(
         select(User.mail, Respondent.submission_date)
@@ -47,11 +37,6 @@ def list_students(session: Session, survey_id: int) -> list[SurveyStudent]:
 
 
 def add_students(session: Session, survey_id: int, emails: list[str]) -> AddedStudents:
-    """Convie ces mails au sondage, en créant les comptes qui manquent, tout ou rien.
-
-    Refuse un sondage inconnu ("unknown_survey"), une liste dont un mail est
-    invalide ("invalid_emails", qui les porte) ou sans aucun mail ("no_email").
-    """
     get_survey(session, survey_id)
     emails = _clean_emails(emails)
     try:
@@ -61,7 +46,7 @@ def add_students(session: Session, survey_id: int, emails: list[str]) -> AddedSt
         for email in missing:
             users_by_email[email] = User(mail=email)
             session.add(users_by_email[email])
-            session.flush()  # pour obtenir le user_id généré
+            session.flush()
 
         user_ids = [users_by_email[email].user_id for email in emails]
         invited = set(
@@ -85,11 +70,6 @@ def add_students(session: Session, survey_id: int, emails: list[str]) -> AddedSt
 
 
 def remove_student(session: Session, survey_id: int, email: str) -> None:
-    """Retire l'invitation d'un étudiant ; son compte reste.
-
-    Refuse un sondage inconnu ("unknown_survey"), un mail qui n'y est pas
-    convié ("unknown_student") ou qui a déjà répondu ("already_answered").
-    """
     get_survey(session, survey_id)
     respondent = session.exec(
         select(Respondent)
@@ -113,7 +93,6 @@ def remove_student(session: Session, survey_id: int, email: str) -> None:
 
 
 def _clean_emails(raw_emails: list[str]) -> list[str]:
-    """Normalise les mails et ôte les lignes vides et les doublons, dans l'ordre."""
     emails = []
     invalid = []
     for raw in raw_emails:

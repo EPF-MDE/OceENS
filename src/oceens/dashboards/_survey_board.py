@@ -1,5 +1,3 @@
-"""La liste des sondages d'un dashboard, avec ses compteurs, menus et stats."""
-
 from dataclasses import dataclass
 
 from sqlmodel import Session, case, func, select
@@ -11,21 +9,14 @@ from oceens.models import Program, Prompt, Respondent, Submission, Summary, Surv
 
 @dataclass(frozen=True)
 class SurveyBoard:
-    """Ce qu'un dashboard affiche ; les champs portent les noms lus par les templates."""
-
-    # Sondages retenus par les filtres, du plus récent au plus ancien
     surveys: list[dict]
-    # Stats des sondages fermés parmi `surveys` : une à une, puis en moyenne
     stats_by_survey: dict[int, dict]
     avg_stats: dict[str, dict]
-    # Menus des filtres : ils couvrent tout le périmètre, pas la seule sélection
     available_school_years: list[str]
     available_programs: list[dict]
-    # Toutes les filières et tous les campus de l'école, quel que soit le périmètre
     programs: list[dict]
     campuses: list[str]
     prompts: list[dict]
-    # Avancement des synthèses par sondage, quel que soit le périmètre
     summaries: dict[int, dict]
 
 
@@ -36,12 +27,6 @@ def survey_board(
     *,
     results_only: bool = False,
 ) -> SurveyBoard:
-    """Réunit les sondages des filières `programs` et ce qui les accompagne.
-
-    `programs=None` prend tous les sondages (administrateur) ; une liste vide
-    n'en prend aucun. `results_only` ne garde que les sondages fermés avec au
-    moins un répondant, sans réduire les menus des filtres.
-    """
     db_programs = session.exec(select(Program)).all()
     in_scope = _surveys_in_scope(session, programs, db_programs)
 
@@ -75,7 +60,6 @@ def survey_board(
 def _surveys_in_scope(
     session: Session, programs: list[str] | None, db_programs: list[Program]
 ) -> list[dict]:
-    """Les sondages du périmètre, avec leur filière et leurs compteurs."""
     query = (
         select(
             Survey,
@@ -96,7 +80,6 @@ def _surveys_in_scope(
         ).all()
     )
     program_by_code = {p.code: p for p in db_programs}
-    # Filière absente de la base : seul l'administrateur en est averti à l'écran
     missing_campus = "Campus not found" if programs is None else None
 
     surveys = []
@@ -110,7 +93,7 @@ def _surveys_in_scope(
                 "campus": program.campus if program else missing_campus,
                 "semester": survey.semester,
                 "school_year": survey.school_year,
-                "is_closed": survey.status != 1,  # brouillon et génération compris
+                "is_closed": survey.status != 1,
                 "is_draft": survey.status == 3,
                 "is_generating": survey.status == 2,
                 "respondents_count": respondents_count,
@@ -122,10 +105,6 @@ def _surveys_in_scope(
 
 
 def _summaries_progress(session: Session) -> dict[int, dict]:
-    """Par sondage : synthèses demandées, rédigées, et en échec.
-
-    Statut 0 = en attente, 200 = rédigée ; tout autre statut est un échec.
-    """
     failed = case((Summary.http_status == 0, 0), (Summary.http_status == 200, 0), else_=1)
     rows = session.exec(
         select(

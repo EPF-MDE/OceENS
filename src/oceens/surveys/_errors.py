@@ -1,5 +1,3 @@
-"""Le refus commun à tout le paquet."""
-
 from typing import Literal
 
 Reason = Literal[
@@ -13,11 +11,6 @@ Reason = Literal[
 
 
 class SurveyError(Exception):
-    """Demande refusée : rien n'a été écrit.
-
-    `emails` porte les mails en cause quand `reason` vaut "invalid_emails".
-    """
-
     def __init__(self, reason: Reason, emails: list[str] | None = None):
         super().__init__(reason)
         self.reason = reason

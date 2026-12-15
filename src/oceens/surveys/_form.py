@@ -1,5 +1,3 @@
-"""Le formulaire de création d'un sondage, et son préremplissage."""
-
 from dataclasses import dataclass
 
 from sqlmodel import Session, select
@@ -11,11 +9,6 @@ from oceens.surveys._survey import DRAFT, get_survey
 
 @dataclass(frozen=True)
 class CreationForm:
-    """Les choix proposés par le formulaire.
-
-    `prefill` porte les données du sondage à dupliquer, ou None.
-    """
-
     templates: list[Template]
     programs: list[Program]
     school_years: list[str]
@@ -30,12 +23,6 @@ def creation_form(
     archived_templates: bool = False,
     duplicate_from: int | None = None,
 ) -> CreationForm:
-    """Renvoie les choix du formulaire, limités aux formations `programs`.
-
-    `programs=None` les propose toutes ; une liste vide, aucune. Les années et
-    les enseignants viennent de tous les sondages, quelles que soient les
-    formations. Refuse un sondage à dupliquer inconnu ("unknown_survey").
-    """
     prefill = None if duplicate_from is None else _prefill(session, duplicate_from)
 
     templates = select(Template).order_by(Template.template_id)
@@ -55,7 +42,6 @@ def creation_form(
 
 
 def _teachers(session: Session) -> list[str]:
-    """Les enseignants de tous les modules, une fois chacun, sans tenir compte de la casse."""
     names = {
         name.strip().title()
         for teachers in session.exec(select(Module.teacher).distinct())
@@ -65,10 +51,6 @@ def _teachers(session: Session) -> list[str]:
 
 
 def _prefill(session: Session, survey_id: int) -> dict:
-    """Les données du sondage, telles que le formulaire les modifie.
-
-    L'année scolaire n'est reprise que d'un brouillon : une copie vise une autre année.
-    """
     survey = get_survey(session, survey_id)
     modules = session.exec(
         select(Module).where(Module.survey_id == survey_id).order_by(Module.module_id)

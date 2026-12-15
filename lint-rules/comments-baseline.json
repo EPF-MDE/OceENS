@@ -1,0 +1,14 @@
+{
+  "src/oceens/core/auth.py": 7,
+  "src/oceens/routers/llm/costs.py": 2,
+  "src/oceens/routers/llm/prices.py": 4,
+  "src/oceens/routers/llm/providers.py": 7,
+  "src/oceens/routers/pages.py": 8,
+  "src/oceens/routers/prompts.py": 6,
+  "src/oceens/routers/sections_questions.py": 6,
+  "src/oceens/routers/students.py": 3,
+  "src/oceens/routers/summaries.py": 2,
+  "src/oceens/routers/survey_templates.py": 6,
+  "src/oceens/routers/surveys.py": 8,
+  "src/oceens/routers/users.py": 2
+}

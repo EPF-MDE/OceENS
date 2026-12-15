@@ -1,5 +1,3 @@
-"""L'envoi des réponses d'un étudiant."""
-
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -13,8 +11,6 @@ _CLOSED = 0
 
 @dataclass(frozen=True)
 class NewAnswer:
-    """Une réponse envoyée : une option choisie, ou un texte libre dans `value`."""
-
     question_id: int
     value: str
     option_id: int | None = None
@@ -23,13 +19,6 @@ class NewAnswer:
 
 
 def submit_answers(session: Session, survey_id: int, email: str, answers: list[NewAnswer]) -> None:
-    """Enregistre les réponses de ce mail au sondage, tout ou rien.
-
-    La soumission est anonyme : seule l'invitation retient que l'étudiant a
-    répondu. Une option choisie est enregistrée avec son libellé. Refuse, dans
-    cet ordre : "unknown_user", "unknown_survey", "survey_closed",
-    "not_invited", "already_answered", "unknown_questions", "invalid_option".
-    """
     respondent, survey = _open_invitation(session, survey_id, email)
     _check_questions(session, survey, answers)
     options = _chosen_options(session, answers)
@@ -37,7 +26,7 @@ def submit_answers(session: Session, survey_id: int, email: str, answers: list[N
     try:
         submission = Submission(survey_id=survey_id, created_at=_now())
         session.add(submission)
-        session.flush()  # pour obtenir le submission_id généré
+        session.flush()
         for answer in answers:
             option = options.get(answer.option_id)
             session.add(
@@ -63,7 +52,6 @@ def _now() -> str:
 
 
 def _open_invitation(session: Session, survey_id: int, email: str) -> tuple[Respondent, Survey]:
-    """L'invitation encore sans réponse de ce mail, et son sondage."""
     user = session.exec(select(User).where(User.mail == email.casefold())).first()
     if user is None:
         raise QuestionnaireError("unknown_user")
@@ -81,7 +69,6 @@ def _open_invitation(session: Session, survey_id: int, email: str) -> tuple[Resp
 
 
 def _check_questions(session: Session, survey: Survey, answers: list[NewAnswer]) -> None:
-    """Refuse une question qui n'est pas dans le modèle du sondage."""
     sent = {answer.question_id for answer in answers}
     known = session.exec(
         select(Question.question_id)
@@ -94,7 +81,6 @@ def _check_questions(session: Session, survey: Survey, answers: list[NewAnswer])
 
 
 def _chosen_options(session: Session, answers: list[NewAnswer]) -> dict[int, Option]:
-    """Les options choisies, par identifiant ; refuse celle d'une autre question."""
     chosen = {answer.option_id for answer in answers if answer.option_id is not None}
     rows = session.exec(select(Option).where(Option.option_id.in_(chosen))).all()
     options = {option.option_id: option for option in rows}
