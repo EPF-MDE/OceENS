@@ -52,7 +52,8 @@ def save_price(
 
     if provider_id is not None:
         get_provider(session, provider_id)
-    price = _new_price(session, model, provider_id) if price_id is None else _get_price(session, price_id)
+    price = LLMModelPrice() if price_id is None else _get_price(session, price_id)
+    _refuse_second_price(session, model, provider_id, price_id)
 
     try:
         price.model = model
@@ -89,10 +90,11 @@ def _get_price(session: Session, price_id: int) -> LLMModelPrice:
     return price
 
 
-def _new_price(session: Session, model: str, provider_id: int | None) -> LLMModelPrice:
-    same = select(LLMModelPrice).where(
+def _refuse_second_price(
+    session: Session, model: str, provider_id: int | None, price_id: int | None
+) -> None:
+    same = select(LLMModelPrice.price_id).where(
         LLMModelPrice.model == model, LLMModelPrice.provider_id == provider_id
     )
-    if session.exec(same).first():
+    if any(found != price_id for found in session.exec(same).all()):
         raise CatalogError("price_exists")
-    return LLMModelPrice()

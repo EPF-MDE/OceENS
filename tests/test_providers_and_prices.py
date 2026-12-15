@@ -160,9 +160,16 @@ def test_a_reversed_range_is_refused():
     ({"model": "aa", "provider_id": USED}, "price_exists"),
     ({"model": "aa", "provider_id": 99}, "unknown_provider"),
     ({"model": "aa", "price_id": 99}, "unknown_price"),
+    ({"model": "zz", "price_id": OWN}, "price_exists"),
+    ({"model": "aa", "provider_id": USED, "price_id": GENERIC}, "price_exists"),
 ])
 def test_a_price_is_refused(session, wanted, reason):
     refused(session, reason, lambda s: save_price(s, amounts=AMOUNTS, **wanted))
+
+
+def test_a_price_is_changed_under_its_own_name(session):
+    save_price(session, model="aa", amounts=AMOUNTS, provider_id=USED, price_id=OWN)
+    assert saved(session, LLMModelPrice)[OWN] == PRICE | {"model": "aa", "provider_id": USED}
 
 
 def test_the_same_model_may_have_one_price_per_provider(session):
