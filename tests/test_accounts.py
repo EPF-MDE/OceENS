@@ -143,9 +143,10 @@ def test_roles_that_are_refused_leave_the_old_ones(session, user_id, roles, reas
     assert saved(session) == before
 
 
-def test_roles_that_cannot_be_saved_leave_the_session_usable(session):
+def test_roles_that_cannot_be_saved_leave_the_old_ones(session):
+    before = saved(session)
     refuse_new_roles(session)
     with pytest.raises(IntegrityError):
         replace_roles(session, 1, ["student"])
     session.commit()
-    assert saved(session)["jean-luc.petit@epf.fr"] == []
+    assert saved(session) == before

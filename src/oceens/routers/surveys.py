@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import List, Optional
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
@@ -333,14 +334,21 @@ def delete_survey(
             status_code=403,
         )
 
-    try:
-        surveys.delete_survey(session, survey_id)
-    except Exception:
-        pass
-
     dashboard_url = (
         "/dashboard/admin" if is_admin(roles) else "/dashboard/program-manager"
     )
+    try:
+        surveys.delete_survey(session, survey_id)
+    except Exception:
+        logger.exception("Suppression du sondage %s annulée", survey_id)
+        error = "Le sondage n'a pas pu être supprimé."
+        if request.method == "DELETE":
+            return JSONResponse(content={"error": error}, status_code=500)
+        return HTMLResponse(
+            content=f'<h1>Erreur</h1><p>{error}</p><p><a href="{dashboard_url}">Retour</a></p>',
+            status_code=500,
+        )
+
     if request.method == "DELETE":
         return {"message": "Sondage supprimé avec succès."}
     return RedirectResponse(url=dashboard_url, status_code=303)
@@ -416,15 +424,7 @@ async def export_sondage_pdf(request: Request, survey_id: int, session: SessionD
     if not pdf_file_path:
         return JSONResponse(content={"error": "Failed to generate PDF"}, status_code=500)
 
-    async def cleanup_pdf(path: str):
-        import os, asyncio
-        await asyncio.sleep(60)
-        logger.debug(f"Suppression du pdf temporaire {path}")
-
-        if os.path.exists(path):
-            os.remove(path)
-
-    background_tasks.add_task(cleanup_pdf, pdf_file_path)
+    background_tasks.add_task(Path(pdf_file_path).unlink, missing_ok=True)
 
     if expanded:
         filename=filename=f"survey_{survey_id}_full_export.pdf"

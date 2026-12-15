@@ -57,7 +57,6 @@ def replace_roles(session: Session, user_id: int, roles: list[str]) -> User:
 
     try:
         session.exec(delete(Role).where(Role.user_id == user_id))
-        session.commit()
         session.add_all([Role(user_id=user_id, role=role) for role in roles])
         session.commit()
     except Exception:

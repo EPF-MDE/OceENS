@@ -1,4 +1,6 @@
+import logging
 import sys
+import time
 from datetime import date
 from pathlib import Path
 from urllib.parse import unquote
@@ -255,13 +257,29 @@ def test_a_deletion_that_is_refused(survey_id, status, error):
     assert changes.read() == NOTHING
 
 
-def test_a_deletion_that_fails_keeps_every_row_and_answers_as_a_success():
+def test_a_deletion_that_fails_keeps_every_row_and_says_so(caplog, monkeypatch):
+    monkeypatch.setattr(logging.getLogger("uvicorn"), "propagate", True)
     changes = Changes()
     refuse("DELETE", "surveys")
-    client = sign_in(ADMIN)
-    answer = client.delete("/api/surveys/1")
-    assert (answer.status_code, answer.json()) == (200, {"message": "Sondage supprimé avec succès."})
-    assert client.post("/api/surveys/1/delete").headers["location"] == "/dashboard/admin"
+    answer = sign_in(ADMIN).delete("/api/surveys/1")
+    assert (answer.status_code, answer.json()) == (500, {"error": "Le sondage n'a pas pu être supprimé."})
+    assert changes.read() == NOTHING
+    [record] = [record for record in caplog.records if record.levelname == "ERROR"]
+    assert record.getMessage() == "Suppression du sondage 1 annulée"
+    assert "SQL parameters hidden" in caplog.text
+
+
+@pytest.mark.parametrize("email, dashboard", [
+    (ADMIN, "/dashboard/admin"), (PROGRAM_MANAGER, "/dashboard/program-manager"),
+])
+def test_a_deletion_that_fails_from_a_form_shows_an_error_page(email, dashboard):
+    changes = Changes()
+    refuse("DELETE", "surveys")
+    answer = sign_in(email).post("/api/surveys/1/delete")
+    assert answer.status_code == 500
+    assert answer.headers["content-type"] == "text/html; charset=utf-8"
+    assert "Le sondage n'a pas pu être supprimé." in answer.text
+    assert f'href="{dashboard}"' in answer.text
     assert changes.read() == NOTHING
 
 
@@ -284,6 +302,9 @@ def test_the_csv_export():
     ]
 
 
+PDF = b"%PDF-fake" * 500_000
+
+
 @pytest.fixture
 def printed(monkeypatch, tmp_path):
     calls = []
@@ -291,7 +312,7 @@ def printed(monkeypatch, tmp_path):
     async def fake(url, survey_id, cookies=None):
         calls.append((url, survey_id, cookies))
         pdf = tmp_path / "survey.pdf"
-        pdf.write_bytes(b"%PDF-fake")
+        pdf.write_bytes(PDF)
         return str(pdf)
 
     replace_everywhere(monkeypatch, oceens.services.export_pdf.export_survey_to_pdf_service, fake)
@@ -306,13 +327,22 @@ def test_the_pdf_export_prints_the_visualisation_page(printed, query, page_query
     client = sign_in(FACILITATOR)
     session_cookie = client.cookies["session"]
     answer = client.get(f"/api/surveys/4/export-pdf{query}")
-    assert (answer.status_code, answer.content) == (200, b"%PDF-fake")
+    assert (answer.status_code, answer.content) == (200, PDF)
     assert answer.headers["content-type"] == "application/pdf"
     assert answer.headers["content-disposition"] == f'attachment; filename="{filename}"'
     host = answer.url.split("/")[2]
     assert printed == [(f"http://{host}/api/surveys/4/visualisation{page_query}", 4, [
         {"name": "session", "value": session_cookie, "domain": host, "path": "/"},
     ])]
+
+
+def test_the_exported_pdf_is_gone_once_sent(printed, tmp_path):
+    answer = sign_in(FACILITATOR).get("/api/surveys/4/export-pdf")
+    assert (answer.status_code, answer.content) == (200, PDF)
+    deadline = time.monotonic() + 5
+    while (tmp_path / "survey.pdf").exists() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert not (tmp_path / "survey.pdf").exists()
 
 
 def test_a_pdf_that_cannot_be_printed(monkeypatch):
@@ -510,11 +540,11 @@ def test_users_that_are_refused(method, path, body, status, answered):
     assert changes.read() == NOTHING
 
 
-def test_roles_that_cannot_be_saved_leave_the_user_without_any():
+def test_roles_that_cannot_be_saved_leave_the_old_ones():
     changes = Changes()
     refuse("INSERT", "roles")
     assert sign_in(ADMIN).put("/api/users/6/role", json={"roles": ["student"]}).status_code == 500
-    assert changes.read() == ({}, {}, {("roles", 6, "student")})
+    assert changes.read() == NOTHING
 
 
 SECTION = {"name": "Neuve", "order": "3", "section_type": "ME"}
