@@ -466,7 +466,9 @@ The cost of each summary is **measured, not estimated**. At generation time the 
 records the token counters returned by the provider (`Summary.input_tokens`,
 `output_tokens`, `model_used`): that is the only chance to capture them, no API lets you
 ask for them afterwards. The amount is then obtained by crossing those counters with the
-price list.
+price list. An earlier tool counted the tokens of the repository's own source code, at
+"4 characters = 1 token": it said nothing of the prompts and answers that are paid for,
+and the ratio is no provider's tokenizer.
 
 ### Price list — `/backend/llm/prices`
 
@@ -663,9 +665,6 @@ OceENS/
     ├── seed_data/                 # Seed data read at startup (was import/)
     │   ├── Program_list.csv       #     Programs, synchronised on every start
     │   └── seed_answers*.csv      #     Demo answers of the seeded surveys
-    │
-    ├── llm_utils/                 # LLM tooling outside the application (was llm-utils/)
-    │   └── README.md              #     (cost tracking moved into the app, see above)
     │
     ├── templates/                 # HTML templates (Jinja2)
     │   ├── index.html                  # Home / sign-in page
