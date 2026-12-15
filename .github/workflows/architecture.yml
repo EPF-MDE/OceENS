@@ -1,4 +1,5 @@
-# The architecture check, run on every push and every pull request: the
+# The architecture check and the tests, run on every push and every pull
+# request. The architecture job is the
 # same two commands as locally, from a fresh checkout: an import that reaches
 # past a package's public surface, or a cycle between packages, fails the run.
 #
@@ -36,3 +37,25 @@ jobs:
 
       - name: No import cycle between packages
         run: uv run python scripts/check_cycles.py
+
+  tests:
+    name: tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.1.0
+        with:
+          enable-cache: true
+
+      - name: Install the project and its dev tools
+        run: uv sync --frozen
+
+      # The PDF export and its tests drive a headless Chromium.
+      - name: Install Chromium
+        run: uv run playwright install --with-deps chromium
+
+      # No .env: tests/conftest.py sets AUTH_MODE=dev and a temporary database.
+      - name: Tests
+        run: uv run pytest

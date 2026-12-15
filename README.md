@@ -437,6 +437,8 @@ uv run python scripts/check_cycles.py
 git diff --check
 ```
 
+La CI (`.github/workflows/architecture.yml`) lance les mêmes tests et vérifications à chaque push et chaque pull request.
+
 Puis tester manuellement les routes concernées sur une base SQLite jetable (jamais une copie de production), avec les rôles et statuts de sondage pertinents.
 
 ---
