@@ -637,6 +637,9 @@ OceENS/
     ├── llm/                       # Multi-provider LLM client (ollama/openai/anthropic)
     │   └── __init__.py            #     Its whole interface; the adapters are private modules
     │
+    ├── accounts/                  # Users, their roles and the e-mail rule
+    │   └── __init__.py            #     Its whole interface; the rules are in private modules
+    │
     ├── dashboards/                # Data shown by the dashboards
     │   └── __init__.py            #     Its whole interface; the queries are in private modules
     │

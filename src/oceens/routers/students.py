@@ -1,13 +1,11 @@
 """Inscription et desinscription des etudiants a un sondage."""
 
-import os
-import re
-
 from typing import List
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlmodel import delete, func, select, Session
+from oceens.accounts import AccountError, clean_email
 from oceens.core.database import SessionDep
 from oceens.models import Respondent, Survey, User
 from oceens.core.security import can_manage_survey, require_roles
@@ -50,29 +48,16 @@ def add_survey_students(
     if error:
         return error
 
-    # Domaines mail autorisés (depuis .env, défaut EPF)
-    allowed_domains = {
-        domain.strip().casefold()
-        for domain in os.environ.get(
-            "ALLOWED_DOMAINS", "epf.fr,epfedu.fr"
-        ).split(",")
-        if domain.strip()
-    }
-    # Regex de validation basique d'une adresse mail
-    email_pattern = re.compile(
-        r"^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$"
-    )
-
     # Trier les mails valides / invalides (en dédoublonnant les valides)
     emails = []
     invalid_emails = []
     for raw_email in body.emails:
-        email = raw_email.strip().casefold()
-        domain = email.rsplit("@", 1)[-1] if "@" in email else ""
-        # Rejeter si format incorrect ou domaine non autorisé
-        if not email_pattern.fullmatch(email) or domain not in allowed_domains:
-            if raw_email.strip():
-                invalid_emails.append(raw_email.strip())
+        if not raw_email.strip():
+            continue
+        try:
+            email = clean_email(raw_email)
+        except AccountError:
+            invalid_emails.append(raw_email.strip())
             continue
         if email not in emails:
             emails.append(email)

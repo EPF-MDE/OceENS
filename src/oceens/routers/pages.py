@@ -1,14 +1,13 @@
 """Pages HTML : accueil et dashboards par role."""
 
-import re
-
 from typing import List, Optional
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from sqlmodel import func, select
+from sqlmodel import select
+from oceens.accounts import list_users
 from oceens.core.database import SessionDep
 from oceens.dashboards import SurveyBoard, SurveyFilters, student_surveys, survey_board, teacher_satisfaction
-from oceens.models import Module, Program, Role, Survey, Template, User
+from oceens.models import Module, Program, Survey, Template
 from oceens.core.dependencies import templates
 from oceens.core.security import VALID_ROLES, can_duplicate_survey, check_role, get_allowed_campuses, get_campus_manager_program_codes, get_results_program_codes, get_student_dashboard_redirect, get_role_scopes, parse_role_scopes, require_roles, role_to_dashboard_slug, signed_in_user
 from oceens.services.helpers import build_survey_prefill, get_dashboard_navigation, teacher_sort_key
@@ -374,23 +373,6 @@ async def facilitator_dashboard(
         context=context,
     )
 
-def extract_name(email):
-    """Déduit un nom affichable depuis un mail : "jean.dupont@x" → "Jean Dupont"."""
-    local_part = email.split("@")[0]
-    return " ".join(local_part.split(".")).title()
-
-def extract_initials(email):
-    """Déduit les initiales depuis un mail : "jean.dupont@x" → "JD"."""
-    local_part = email.split("@")[0]
-
-    # (?:^|[.\-\@]) -> Groupe non capturant : début de chaîne OU un séparateur
-    # ([a-zA-Z])    -> Groupe capturant : la première lettre qui suit
-    pattern = r"(?:^|[.\-\@])([a-zA-Z])"
-
-    # Récupérer toutes les premières lettres, les concaténer en majuscules
-    matches = re.findall(pattern, local_part)
-    return "".join(matches).upper()
-
 
 @dashboard_router.get("/admin", response_class=HTMLResponse)
 async def admin_dashboard(
@@ -411,27 +393,11 @@ async def admin_dashboard(
     filters = SurveyFilters(school_year, semester, program)
     board = survey_board(session, None, filters)
 
-    db_users = session.exec(
-        select(User, func.group_concat(Role.role))
-        .join(Role, Role.user_id == User.user_id, isouter=True)
-        .group_by(User.user_id)
-    ).all()
-    users = [
-        {
-            "user_id": u[0].user_id,
-            "mail": u[0].mail,
-            "roles": u[1].split(",") if u[1] else ["student"],
-            "initials": extract_initials(u[0].mail),
-            "name": extract_name(u[0].mail),
-        }
-        for u in db_users
-    ]
-
     context = {
         **_board_context(user, board, filters),
         "programs": board.programs,
         "campuses": board.campuses,
-        "users": users,
+        "users": list_users(session),
         "can_view_survey_students": True,
         "can_delete_survey": True,
         "can_update_survey_status": True,

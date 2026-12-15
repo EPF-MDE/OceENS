@@ -67,7 +67,10 @@ class SignInSettings:
     mode: str
     # Clé optionnelle exigée par POST /dev/login
     dev_login_key: str | None = field(repr=False)
+    # Domaines admis à la connexion
     allowed_domains: tuple[str, ...]
+    # Domaines admis pour un mail saisi dans l'application (compte, étudiants)
+    account_domains: frozenset[str]
     entra_client_id: str | None
     entra_client_secret: str | None = field(repr=False)
     entra_tenant_id: str | None
@@ -97,6 +100,9 @@ def _read_sign_in_settings() -> SignInSettings:
     - entra : ENTRA_CLIENT_ID, ENTRA_CLIENT_SECRET, ENTRA_TENANT_ID, SECRET_KEY ;
     - dev : rien. ALLOWED_DOMAINS vaut alors epf.fr,epfedu.fr, et SECRET_KEY
       est tirée au hasard.
+
+    Pour un mail saisi dans l'application, ALLOWED_DOMAINS absente vaut
+    epf.fr,epfedu.fr dans les deux modes ; présente mais vide, elle n'admet rien.
     """
     mode = os.environ.get("AUTH_MODE", "entra").strip().lower() or "entra"
     if mode not in ("entra", "dev"):
@@ -130,11 +136,15 @@ def _read_sign_in_settings() -> SignInSettings:
         logger.warning("SECRET_KEY non définie : clé de session aléatoire, les sessions seront perdues au redémarrage")
 
     allowed_domains = os.environ.get("ALLOWED_DOMAINS") or ("epf.fr,epfedu.fr" if is_dev else "")
+    account_domains = os.environ.get("ALLOWED_DOMAINS", "epf.fr,epfedu.fr")
 
     return SignInSettings(
         mode=mode,
         dev_login_key=dev_login_key,
         allowed_domains=tuple(allowed_domains.split(",")),
+        account_domains=frozenset(
+            domain.strip().casefold() for domain in account_domains.split(",") if domain.strip()
+        ),
         entra_client_id=client_id,
         entra_client_secret=client_secret,
         entra_tenant_id=tenant_id,
