@@ -1,6 +1,5 @@
 from collections import defaultdict
-from typing import Any, Dict, Optional
-import json
+from typing import Any, Dict, List, NamedTuple, Optional
 import logging
 
 from sqlmodel import Session, func, select
@@ -22,17 +21,6 @@ from oceens.models import (
 )
 
 logger = logging.getLogger("uvicorn.error")
-
-
-STAT_COLOR_THRESHOLDS = {
-    "campus_satisfaction": {20: "red", 50: "orange", 100: "green"},
-    "program_satisfaction": {20: "red", 50: "orange", 100: "green"},
-    "recommendation_score": {-33: "red", 33: "orange", 100: "green"},
-}
-
-
-def _serialize_color_thresholds(stat_name: str) -> str:
-    return json.dumps(STAT_COLOR_THRESHOLDS[stat_name])
 
 
 def bilingual_text(text_fr: Optional[str], text_en: Optional[str]) -> str:
@@ -86,13 +74,13 @@ def _calculate_satisfaction_score(
 
 
 def _calculate_survey_stats(
-    sections: Dict[str, Dict[str, Any]], submissions_count: int, session:Session, sections_list:dict, survey_id:int
-) -> Dict[str, float]:
+    sections: Dict[str, Dict[str, Any]], submissions_count: int, session: Session, names_by_type: Dict[str, List[str]], survey_id: int
+) -> None:
     stats = session.exec(select(Stat)).all()
 
     for stat in stats:
-        if stat.section_type in sections_list.keys():
-            for section_name in sections_list[stat.section_type]:
+        if stat.section_type in names_by_type:
+            for section_name in names_by_type[stat.section_type]:
                 if stat.section_type == "C" or stat.section_type == "P":
                     score = _calculate_satisfaction_score(sections[section_name], submissions_count)
                 elif stat.section_type == "R":
@@ -104,392 +92,271 @@ def _calculate_survey_stats(
                                 )
                     session.merge(sv)
     session.commit()
-    return
 
 
-def _sync_survey_stats(
-    session: Session, survey_id: int, stats: Dict[str, float]
-) -> None:
-    existing_stats = session.exec(
-        select(Stat).where(Stat.survey_id == survey_id)
-    ).all()
-    for stat in existing_stats:
-        if stat.stat_name in STAT_COLOR_THRESHOLDS and stat.stat_name not in stats:
-            session.delete(stat)
-
-    for stat_name, stat_value in stats.items():
-        session.merge(
-            Stat(
-                survey_id=survey_id,
-                stat_name=stat_name,
-                stat_value=stat_value,
-                stat_color_threshold=_serialize_color_thresholds(stat_name),
-            )
-        )
-
-
-def refresh_survey_stats(session: Session, survey_id: int) -> Dict[str, float]:
-    survey_status = session.exec(
-        select(Survey.status).where(Survey.survey_id == survey_id)
-    ).first()
-    if survey_status is None or survey_status == 1:
-        return {}
-
-    submissions_count = int(
-        session.exec(
-            select(func.count(Submission.submission_id)).where(
-                Submission.survey_id == survey_id
-            )
-        ).one()
-        or 0
-    )
-
-    sections = {}
-    rows = session.exec(
-        select(
-            Section.section_type,
-            Question.question_type,
-            Answer.value,
-            Option.is_positive,
-        )
-        .select_from(Answer)
-        .join(Submission, Submission.submission_id == Answer.submission_id)
-        .join(Question, Question.question_id == Answer.question_id)
-        .join(Section, Section.section_id == Question.section_id)
-        .join(Option, Option.option_id == Answer.option_id, isouter=True)
-        .where(
-            Submission.survey_id == survey_id,
-            Section.section_type.in_(["C", "P", "R"]),
-            Question.question_type.in_(["QCU_Satisfaction", "NPS"]),
-        )
-    ).all()
-
-    for section_type, question_type, answer_value, is_positive in rows:
-        section = sections.setdefault(section_type, {"section_type": section_type})
-        if question_type == "QCU_Satisfaction":
-            section.setdefault("satisfaction_count", 0)
-            if is_positive:
-                section["satisfaction_count"] += 1
-        elif question_type == "NPS":
-            _add_recommendation_response(section, answer_value)
-
-    _calculate_survey_stats(sections, submissions_count)
-    
-    return stats
-
-
-def _build_question(dic, data_row, options, options_value, submissions_sets):
-    teacher_key = data_row["teacher"].title() if data_row["teacher"] else data_row["teacher"]
-    if data_row["question_id"] not in dic["questions"].keys():
-        dic["questions"][data_row["question_id"]] = {
+def _build_question(container, row, teacher, program, options, seen_submissions):
+    question = container["questions"].get(row.question_id)
+    if question is None:
+        texts = options.texts_by_question.get(row.question_id)
+        question = container["questions"][row.question_id] = {
             "text": bilingual_text(
-                data_row["question_text_fr"],
-                data_row["question_text_en"],
+                _replace_brackets_in_question(row.question_text_fr, program, row),
+                _replace_brackets_in_question(row.question_text_en, program, row),
             ),
-            "question_type": data_row["question_type"],
+            "question_type": row.question_type,
             "question_submissions_count": 0,
             "is_positive": [],
-            "histo": (
-                {
-                    o: 0 for o in options[data_row["question_id"]]
-                }
-                if data_row["question_id"] in options.keys()
-                else defaultdict(int)
-            ),
+            "histo": defaultdict(int) if texts is None else dict.fromkeys(texts, 0),
         }
 
-    if data_row["module_name"] not in submissions_sets:
-        submissions_sets[data_row["module_name"]] = {}
-    if teacher_key not in submissions_sets[data_row["module_name"]]:
-        submissions_sets[data_row["module_name"]][teacher_key] = defaultdict(
-            set
-        )
-    if (
-        data_row["submission_id"]
-        not in submissions_sets[data_row["module_name"]][teacher_key][
-            data_row["question_id"]
-        ]
-    ):
-        submissions_sets[data_row["module_name"]][teacher_key][
-            data_row["question_id"]
-        ].add(data_row["submission_id"])
-        dic["questions"][data_row["question_id"]][
-            "question_submissions_count"
-        ] += 1
-    if data_row["question_type"] == "QCU_Satisfaction":
-        if "satisfaction_count" not in dic.keys():
-            dic["satisfaction_count"] = 0
-            dic["satisfaction_responses_count"] = 0
-        if options_value[data_row["option_id"]]["is_positive"]:
-            dic["satisfaction_count"] += 1
-        dic["satisfaction_responses_count"] += 1
-    if data_row["question_type"] == "NPS":
-        _add_recommendation_response(dic, data_row["answer_value"])
-    if data_row["question_type"] == "QCU_Attendance":
-        if "attendance_count" not in dic.keys():
-            dic["attendance_count"] = 0
-        if options_value[data_row["option_id"]]["text"] == "Oui":
-            dic["attendance_count"] += 1
-    if data_row["option_id"]:
-        dic["questions"][data_row["question_id"]]["histo"][
-            options_value[data_row["option_id"]]["text"]
-        ] += 1
-        if (
-            options_value[data_row["option_id"]]["is_positive"]
-            and options_value[data_row["option_id"]]["text"]
-            not in dic["questions"][data_row["question_id"]]["is_positive"]
-        ):
-            dic["questions"][data_row["question_id"]]["is_positive"].append(
-                options_value[data_row["option_id"]]["text"]
-            )
-    else:
-        dic["questions"][data_row["question_id"]]["histo"][
-            data_row["answer_value"]
-        ] += 1
+    submission = (row.module_name, teacher, row.question_id, row.submission_id)
+    if submission not in seen_submissions:
+        seen_submissions.add(submission)
+        question["question_submissions_count"] += 1
+
+    option = options.by_id[row.option_id] if row.option_id else None
+    if row.question_type == "QCU_Satisfaction":
+        container.setdefault("satisfaction_count", 0)
+        container.setdefault("satisfaction_responses_count", 0)
+        if options.by_id[row.option_id].is_positive:
+            container["satisfaction_count"] += 1
+        container["satisfaction_responses_count"] += 1
+    if row.question_type == "NPS":
+        _add_recommendation_response(container, row.answer_value)
+    if row.question_type == "QCU_Attendance":
+        container.setdefault("attendance_count", 0)
+        if options.by_id[row.option_id].text_fr == "Oui":
+            container["attendance_count"] += 1
+
+    if option is None:
+        question["histo"][row.answer_value] += 1
+        return
+    question["histo"][option.text_fr] += 1
+    if option.is_positive and option.text_fr not in question["is_positive"]:
+        question["is_positive"].append(option.text_fr)
+
 
 def _replace_brackets_in_question(question, program, row):
-    if '[' in question:
+    if "[" in question:
         if program["campus"]:
             question = question.replace("[CAMPUS]", program["campus"])
         if program["name"]:
-            question = question.replace("[FORMATION]",program["name"])
-        if row[4]:
-            question = question.replace("[ENSEIGNANT]", row[4])
-        if row[15]:
-            question = question.replace("[MODULE]", row[15])
+            question = question.replace("[FORMATION]", program["name"])
+        if row.teacher:
+            question = question.replace("[ENSEIGNANT]", row.teacher)
+        if row.module_name:
+            question = question.replace("[MODULE]", row.module_name)
     return question
 
-def get_visualisation_context2(survey_id: int) -> Optional[Dict[str, Any]]:
-    context = {}
-    with Session(engine) as session:
-        survey_row = session.exec(
-            select(Survey, Program)
-            .join(Program, Program.code == Survey.program, isouter=True)
-            .where(Survey.survey_id == survey_id)
-        ).first()
-        if not survey_row:
-            return None
 
-        survey, program = survey_row
-        context["survey"] = {
+def _find_survey(session: Session, survey_id: int):
+    return session.exec(
+        select(Survey, Program)
+        .join(Program, Program.code == Survey.program, isouter=True)
+        .where(Survey.survey_id == survey_id)
+    ).first()
+
+
+def _describe_survey(survey: Survey, program: Optional[Program]) -> Dict[str, Any]:
+    campus = program.campus if program else ""
+    return {
+        "survey": {
             "survey_id": survey.survey_id,
             "template_id": survey.template_id,
             "program": survey.program,
-            "campus": program.campus if program else "",
+            "campus": campus,
             "semester": survey.semester,
             "school_year": survey.school_year,
             "status": survey.status,
-        }
-        context["program"] = {
+        },
+        "program": {
             "code": survey.program,
             "name": program.name if program else survey.program,
-            "campus": program.campus if program else "",
-        }
+            "campus": campus,
+        },
+    }
 
-        respondent_row = session.exec(
-            select(
-                func.count(Respondent.user_id),
-                func.count(Respondent.submission_date),
-            ).where(Respondent.survey_id == survey_id)
-        ).first()
-        context["respondents_count"] = (
-            int(respondent_row[0] or 0) if respondent_row else 0
+
+def _count_participation(session: Session, survey_id: int) -> Dict[str, int]:
+    respondents = session.exec(
+        select(
+            func.count(Respondent.user_id).label("invited"),
+            func.count(Respondent.submission_date).label("answered"),
+        ).where(Respondent.survey_id == survey_id)
+    ).one()
+    submissions = session.exec(
+        select(func.count(Submission.submission_id)).where(
+            Submission.survey_id == survey_id
         )
-        context["answers_count"] = int(respondent_row[1] or 0) if respondent_row else 0
-        context["submissions_count"] = int(
-            session.exec(
-                select(func.count(Submission.submission_id)).where(
-                    Submission.survey_id == survey_id
-                )
-            ).one()
-            or 0
+    ).one()
+    return {
+        "respondents_count": respondents.invited,
+        "answers_count": respondents.answered,
+        "submissions_count": submissions,
+    }
+
+
+class _Options(NamedTuple):
+    by_id: Dict[int, Option]
+    texts_by_question: Dict[int, List[str]]
+
+
+def _load_options(session: Session) -> _Options:
+    options = _Options({}, {})
+    for option in session.exec(select(Option).order_by(Option.option_id)).all():
+        options.by_id[option.option_id] = option
+        options.texts_by_question.setdefault(option.question_id, []).append(option.text_fr)
+    return options
+
+
+def _load_answers(session: Session, survey_id: int):
+    return session.exec(
+        select(
+            Answer.submission_id,
+            Answer.question_id,
+            Answer.teacher,
+            Answer.option_id,
+            Answer.value.label("answer_value"),
+            Section.name.label("section_name"),
+            Section.section_type,
+            Question.question_type,
+            Question.text_fr.label("question_text_fr"),
+            Question.text_en.label("question_text_en"),
+            Module.ue,
+            Module.name.label("module_name"),
         )
+        .join(Submission, Submission.submission_id == Answer.submission_id)
+        .join(Question, Question.question_id == Answer.question_id)
+        .join(Section, Section.section_id == Question.section_id)
+        .join(Module, Module.module_id == Answer.module_id, isouter=True)
+        .where(Submission.survey_id == survey_id)
+        .order_by(
+            Section.order,
+            Module.ue,
+            Module.name,
+            Answer.teacher,
+            Question.question_id,
+            Answer.option_id,
+        )
+    ).all()
 
-        data = {}
 
-        options = {
-            o[0]: json.loads(o[1])
-            for o in session.exec(
-                select(Option.question_id, func.json_group_array(Option.text_fr))
-                .order_by(Option.option_id)
-                .group_by(Option.question_id)
-            ).all()
-        }
+def _group_answers_by_section(answers, program, options: _Options):
+    sections = {}
+    names_by_type = defaultdict(list)
+    seen_submissions = set()
 
-        options_value = {
-            o.option_id: {"text": o.text_fr, "is_positive": o.is_positive}
-            for o in session.exec(select(Option)).all()
-        }
+    for row in answers:
+        section = sections.setdefault(row.section_name, {})
+        section["section_type"] = row.section_type
+        names_by_type[row.section_type].append(row.section_name)
 
-        submissions_sets = defaultdict()
-
-        rows = session.exec(
-            select(
-                Answer.answer_id,
-                Answer.submission_id,
-                Answer.question_id,
-                Answer.module_id,
-                Answer.teacher,
-                Answer.option_id,
-                Answer.value.label("answer_value"),
-                Section.section_id,
-                Section.name.label("section_name"),
-                Section.order.label("section_order"),
-                Section.section_type,
-                Question.question_type,
-                Question.text_fr.label("question_text_fr"),
-                Question.text_en.label("question_text_en"),
-                Module.ue,
-                Module.name.label("module_name"),
+        if row.section_type == "ME":
+            module = section.setdefault("modules", {}).setdefault(
+                row.module_name, {"ue": row.ue, "teachers": {}}
             )
-            .join(Submission, Submission.submission_id == Answer.submission_id)
-            .join(Survey, Survey.survey_id == Submission.survey_id)
-            .join(Program, Program.code == Survey.program, isouter=True)
-            .join(Question, Question.question_id == Answer.question_id)
-            .join(Section, Section.section_id == Question.section_id)
-            .join(Module, Module.module_id == Answer.module_id, isouter=True)
-            .where(Survey.survey_id == survey_id)
-            .order_by(
-                Section.order,
-                Module.ue,
-                Module.name,
-                Answer.teacher,
-                Question.question_id,
-                Answer.option_id,
-            )
-        ).all()
-
-        sections_list={}
-
-        for r in rows:
-            data_row = {
-                "answer_id": r[0],
-                "submission_id": r[1],
-                "question_id": r[2],
-                "module_id": r[3],
-                "teacher": r[4].title() if r[4] is not None else None,
-                "option_id": r[5],
-                "answer_value": r[6],
-                "section_id": r[7],
-                "section_name": r[8],
-                "section_order": r[9],
-                "section_type": r[10],
-                "question_type": r[11],
-                "question_text_fr": _replace_brackets_in_question(r[12], context["program"], r),
-                "question_text_en": _replace_brackets_in_question(r[13], context["program"], r),
-                "ue": r[14],
-                "module_name": r[15],
-            }
-            if data_row["section_name"] not in data.keys():
-                data[data_row["section_name"]] = {}
-            data[data_row["section_name"]]["section_type"] = data_row["section_type"]
-            if data_row["section_type"] not in sections_list.keys():
-                sections_list[data_row["section_type"]]=[]
-            sections_list[data_row["section_type"]].append(data_row["section_name"])
-            if data_row["section_type"] == "ME":
-                
-
-                if "modules" not in data[data_row["section_name"]].keys():
-                    data[data_row["section_name"]]["modules"] = {}
-                if (
-                    data_row["module_name"]
-                    not in data[data_row["section_name"]]["modules"].keys()
-                ):
-                    data[data_row["section_name"]]["modules"][
-                        data_row["module_name"]
-                    ] = {"ue": data_row["ue"], "teachers": {}}
-                if data_row["teacher"]:
-                    teacher_key = data_row["teacher"].title()
-                    if (
-                        teacher_key
-                        not in data[data_row["section_name"]]["modules"][
-                            data_row["module_name"]
-                        ]["teachers"].keys()
-                    ):
-                        data[data_row["section_name"]]["modules"][
-                            data_row["module_name"]
-                        ]["teachers"][teacher_key] = {"questions": {}}
-                    _build_question(
-                        data[data_row["section_name"]]["modules"][
-                            data_row["module_name"]
-                        ]["teachers"][teacher_key],
-                        data_row,
-                        options,
-                        options_value,
-                        submissions_sets,
-                    )
-            elif data_row["section_type"] == "R":
-                
-                if data_row["question_type"] == "NPS":
-                    _add_recommendation_response(
-                        data[data_row["section_name"]], data_row["answer_value"]
-                    )
-
-            else:  
-                if "questions" not in data[data_row["section_name"]]:
-                    data[data_row["section_name"]] = {"questions": {}}
-                _build_question(
-                    data[data_row["section_name"]],
-                    data_row,
-                    options,
-                    options_value,
-                    submissions_sets,
-                )
-
-        summary_rows = session.exec(select(Summary,Section.name, Module.name).select_from(Summary)
-            .join(Module, Module.module_id == Summary.module_id, isouter=True)
-            .join(Question, Question.question_id == Summary.question_id)
-            .join(Section, Section.section_id == Question.section_id)
-            .where(Summary.http_status==200,Summary.survey_id==survey_id)).all()
-
-        for row in summary_rows:
-            summary,section_name,module_name=row
-            if summary.module_id:
-                teacher_key = summary.teacher.title() if summary.teacher else None
-                q = (
-                    data.get(section_name, {})
-                    .get("modules", {})
-                    .get(module_name, {})
-                    .get("teachers", {})
-                    .get(teacher_key, {})
-                    .get("questions", {})
-                    .get(summary.question_id)
-                )
-            else:
-                q = data[section_name]["questions"][summary.question_id]
-            if q is None:
-                logger.warning(
-                    "Synthèse %s ignorée : question %s introuvable "
-                    "(section=%s, module=%s, enseignant=%r)",
-                    summary.summary_id,
-                    summary.question_id,
-                    section_name,
-                    module_name,
-                    summary.teacher,
-                )
+            if not row.teacher:
                 continue
-            q["summary"]={"text":summary.summary_text,"metadata":summary.metadata_text}
+            teacher = row.teacher.title()
+            container = module["teachers"].setdefault(teacher, {"questions": {}})
+        elif row.section_type == "R":
+            if row.question_type == "NPS":
+                _add_recommendation_response(section, row.answer_value)
+            continue
+        else:
+            teacher = row.teacher.title() if row.teacher else row.teacher
+            if "questions" not in section:
+                section = sections[row.section_name] = {"questions": {}}
+            container = section
 
-        context["sections"] = data
-        recommendation_section = next(
-            (
-                section
-                for section in data.values()
-                if section.get("section_type") == "R"
-            ),
-            {},
+        _build_question(container, row, teacher, program, options, seen_submissions)
+
+    return sections, names_by_type
+
+
+def _attach_summaries(session: Session, survey_id: int, sections: Dict[str, Any]) -> None:
+    rows = session.exec(
+        select(
+            Summary,
+            Section.name.label("section_name"),
+            Module.name.label("module_name"),
         )
-        context["recommendation"] = {
-            "score": _calculate_nps(recommendation_section),
-            "count": recommendation_section.get("nps_response_count", 0),
-            "promoters": recommendation_section.get("nps_promoter_count", 0),
-            "passives": recommendation_section.get("nps_passive_count", 0),
-            "detractors": recommendation_section.get("nps_detractor_count", 0),
+        .select_from(Summary)
+        .join(Module, Module.module_id == Summary.module_id, isouter=True)
+        .join(Question, Question.question_id == Summary.question_id)
+        .join(Section, Section.section_id == Question.section_id)
+        .where(Summary.http_status == 200, Summary.survey_id == survey_id)
+    ).all()
+
+    for row in rows:
+        summary = row.Summary
+        if summary.module_id:
+            question = (
+                sections.get(row.section_name, {})
+                .get("modules", {})
+                .get(row.module_name, {})
+                .get("teachers", {})
+                .get(summary.teacher.title() if summary.teacher else None, {})
+                .get("questions", {})
+                .get(summary.question_id)
+            )
+        else:
+            question = sections[row.section_name]["questions"][summary.question_id]
+        if question is None:
+            logger.warning(
+                "Synthèse %s ignorée : question %s introuvable "
+                "(section=%s, module=%s, enseignant=%r)",
+                summary.summary_id,
+                summary.question_id,
+                row.section_name,
+                row.module_name,
+                summary.teacher,
+            )
+            continue
+        question["summary"] = {
+            "text": summary.summary_text,
+            "metadata": summary.metadata_text,
         }
+
+
+def _describe_recommendation(sections: Dict[str, Any]) -> Dict[str, Any]:
+    section = next(
+        (
+            section
+            for section in sections.values()
+            if section.get("section_type") == "R"
+        ),
+        {},
+    )
+    return {
+        "score": _calculate_nps(section),
+        "count": section.get("nps_response_count", 0),
+        "promoters": section.get("nps_promoter_count", 0),
+        "passives": section.get("nps_passive_count", 0),
+        "detractors": section.get("nps_detractor_count", 0),
+    }
+
+
+def get_visualisation_context(survey_id: int) -> Optional[Dict[str, Any]]:
+    with Session(engine) as session:
+        found = _find_survey(session, survey_id)
+        if found is None:
+            return None
+        survey, program = found
+
+        context = _describe_survey(survey, program)
+        context.update(_count_participation(session, survey_id))
+
+        sections, names_by_type = _group_answers_by_section(
+            _load_answers(session, survey_id), context["program"], _load_options(session)
+        )
+        _attach_summaries(session, survey_id, sections)
+        context["sections"] = sections
+        context["recommendation"] = _describe_recommendation(sections)
 
         if survey.status != 1:
             _calculate_survey_stats(
-                data, context["submissions_count"],session,sections_list,survey_id
+                sections, context["submissions_count"], session, names_by_type, survey_id
             )
 
     return context

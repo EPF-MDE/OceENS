@@ -14,7 +14,7 @@ from oceens.core.security import can_manage_survey, get_results_program_codes, g
 from oceens.sondage_loader import load_sondage_complet
 from oceens.services.export_csv import generate_csv_response
 from oceens.services.export_pdf import export_survey_to_pdf_service
-from oceens.services.visualisation_data import get_visualisation_context2
+from oceens.services.visualisation_data import get_visualisation_context
 
 router = APIRouter(tags=["API"], prefix="/api")
 
@@ -375,7 +375,7 @@ def export_sondage_csv(request: Request, survey_id: int, session: SessionDep):
             status_code=error_or_warning["status_code"],
         )
 
-    survey_obj = load_sondage_complet(survey_id)
+    survey_obj = load_sondage_complet(session, survey_id)
 
     resp = generate_csv_response(survey_obj)
     if isinstance(error_or_warning, str):
@@ -463,7 +463,7 @@ def visualisation_page(request: Request, survey_id: int, session: SessionDep, ex
         )
 
 
-    context = get_visualisation_context2(survey_id)
+    context = get_visualisation_context(survey_id)
     context["user"] = user
     context["expanded"] = expanded
 
