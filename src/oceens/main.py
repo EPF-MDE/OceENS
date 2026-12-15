@@ -29,7 +29,7 @@ from starlette.middleware.sessions import SessionMiddleware
 import uvicorn
 
 from oceens import production_signals
-from oceens.core.auth import AUTH_MODE, SECRET_KEY, router as auth_router
+from oceens.core.auth import AUTH_MODE, SECRET_KEY, SESSION_IDLE_SECONDS, is_ended, router as auth_router
 from oceens.core.database import create_db_and_tables, engine
 from oceens.core.dependencies import logger
 from oceens.core.seed import DEFAULT_PROVIDER_NAME, seed_all_if_necessary
@@ -180,10 +180,26 @@ def create_app():
         with request.app.state.production_signals.request_context(request):
             return await call_next(request)
 
+    # Ajouté avant SessionMiddleware, pour la même raison.
+    @app.middleware("http")
+    async def keep_used_session_alive(request: Request, call_next):
+        """Renouvelle le cookie à chaque requête : Starlette ne le re-signe que
+        si la session a changé, et `max_age` compterait depuis la connexion."""
+        if is_ended(request.session):
+            request.session.clear()
+        if request.session:
+            request.session.mark_modified()
+        response = await call_next(request)
+        # La déconnexion a pu arriver pendant que cette requête tournait.
+        if is_ended(request.session):
+            request.session.clear()
+        return response
+
     # SessionMiddleware (authentification)
     app.add_middleware(
         SessionMiddleware,
         secret_key=SECRET_KEY,
+        max_age=SESSION_IDLE_SECONDS,
         # En mode dev, le cookie doit passer en http://localhost
         https_only=AUTH_MODE != "dev",
         same_site="lax",

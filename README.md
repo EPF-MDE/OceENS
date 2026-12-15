@@ -250,8 +250,8 @@ With `AUTH_MODE` unset or `entra`, sign-in goes through **Microsoft Entra ID** u
 
 3. The server exchanges the code for an access token
    → Fetches the user's profile through Microsoft Graph
-   → Reads the roles and their scopes from the database
-   → Creates the session {name, email, roles}
+   → Creates the session {id, user: {name, email}}; the roles are read again
+     from the database at each request
    → Redirects to the matching dashboard
 
 4. On sign-out (/logout)
@@ -314,6 +314,8 @@ missing`, so that a staging's errors never mix silently with production's.
 is **required unless `AUTH_MODE=dev`**: when missing or empty, the application logs a
 critical error and exits at startup (exit code 1). Generate one with
 `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
+
+A session left unused for 6 hours ends, in `dev` as in `entra`, so that a browser left signed in on a shared machine does not stay someone's account; each request renews it (`SESSION_IDLE_SECONDS` in `src/oceens/main.py`).
 
 > [!CAUTION]
 > Never commit the `.env` file. It is already listed in `.gitignore`, as are the `*.db`

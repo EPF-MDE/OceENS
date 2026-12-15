@@ -49,6 +49,7 @@ import logging
 
 import os
 import sys
+import time
 load_dotenv()
 
 logger = logging.getLogger("uvicorn")
@@ -121,6 +122,13 @@ if SECRET_KEY is None:
     logger.warning("SECRET_KEY non définie : clé de session aléatoire, les sessions seront perdues au redémarrage")
 # └───────────────────────────────────────────────────────────────────────────┘
 
+# Durée sans requête après laquelle il faut se reconnecter (issue #102).
+SESSION_IDLE_SECONDS = 6 * 60 * 60
+
+# Sessions déconnectées : leur identifiant, et quand l'oublier. En mémoire, donc
+# propre à ce processus et perdu au redémarrage.
+_ended_sessions: dict[str, float] = {}
+
 # ┌─ Stockage en mémoire (fallback pour développement local) ──────────────────┐
 # En production (vrai certificat SSL), les cookies de session Starlette fonctionnent
 # bien et ces structures ne sont jamais utilisées.
@@ -131,6 +139,31 @@ _pending_states: set = set()
 _user_sessions: dict = {}
 # Stockage temporaire des sessions utilisateur : session_token → user dict
 # └───────────────────────────────────────────────────────────────────────────┘
+
+
+def start_session(session: dict, name: str | None, email: str) -> None:
+    """Connecte l'utilisateur, sous un identifiant de session tiré au hasard."""
+    session["id"] = secrets.token_urlsafe(16)
+    session["user"] = {"name": name, "email": email}
+
+
+def end_session(session: dict) -> None:
+    """Vide la session et retient son identifiant.
+
+    Le cookie est renouvelé à chaque requête : sans cela, une réponse arrivée
+    après la déconnexion, ou une copie du cookie, reconnecterait l'utilisateur.
+    """
+    now = time.monotonic()
+    for session_id, forget_after in list(_ended_sessions.items()):
+        if forget_after < now:
+            del _ended_sessions[session_id]
+    if session_id := session.get("id"):
+        _ended_sessions[session_id] = now + SESSION_IDLE_SECONDS
+    session.clear()
+
+
+def is_ended(session: dict) -> bool:
+    return session.get("id") in _ended_sessions
 
 
 def _build_msal_app():
@@ -277,7 +310,7 @@ async def auth_callback(request: Request):
     }
 
     # Stocke l'utilisateur en session Starlette (fonctionne en production)
-    request.session["user"] = user
+    start_session(request.session, user["name"], user["email"])
 
     # Optionnel : génère aussi un token de session pour fallback en dev
     session_token = str(uuid.uuid4())
@@ -355,7 +388,7 @@ async def logout(request: Request):
         _user_sessions.pop(session_token, None)
 
     # Efface la session Starlette (détruit l'utilisateur stocké)
-    request.session.clear()
+    end_session(request.session)
 
     # Redirige vers le logout Microsoft pour déconnecter aussi de là-bas
     # Les utilisateurs seront déconnectés de tous les services Microsoft
@@ -442,7 +475,7 @@ async def dev_login(
     1. Si DEV_LOGIN_KEY est définie, vérifier `key` (comparaison à temps constant)
     2. Vérifier le domaine de l'email (comme au callback Entra)
     3. Récupérer ou créer l'utilisateur (mail inconnu = nouvel étudiant)
-    4. Remplacer la session par {name, email} puis rediriger vers la racine
+    4. Remplacer la session par {id, user: {name, email}} puis rediriger vers la racine
     """
     if DEV_LOGIN_KEY and not hmac.compare_digest(
         (key or "").encode(), DEV_LOGIN_KEY.encode()
@@ -460,17 +493,14 @@ async def dev_login(
 
     # Une nouvelle connexion écrase la session : c'est ainsi qu'on change d'utilisateur
     request.session.clear()
-    request.session["user"] = {
-        "name": (name or "").strip() or _name_from_email(email),
-        "email": email,
-    }
+    start_session(request.session, (name or "").strip() or _name_from_email(email), email)
     return RedirectResponse(url="/", status_code=303)
 
 
 @dev_router.get("/logout")
 async def dev_logout(request: Request):
     """En mode dev, efface la session sans passer par la déconnexion Microsoft."""
-    request.session.clear()
+    end_session(request.session)
     return RedirectResponse(url="/")
 
 
