@@ -581,7 +581,8 @@ OceENS/
 ├── .gitignore                    # Files and directories ignored by Git
 ├── Template_2025.md              # Reference wording of the survey template
 ├── GLOSSARY.md                   # Domain glossary and language boundary
-├── AGENTS.md, CLAUDE.md          # Conventions for coding agents
+├── AGENTS.md                     # Conventions for coding agents
+├── CLAUDE.md                     # Imports AGENTS.md, for Claude Code
 ├── tach.toml                     # The package boundary rule, checked by `tach check`
 │
 ├── .github/workflows/
@@ -755,7 +756,54 @@ duplicates are refused.
 
 ---
 
+## Environments
+
+OcéENS has two environments, both on EPF's server in Montpellier: **staging**, to try a
+commit, and **production**, for users. Each runs the image the `Dockerfile` builds from one
+commit, in its own container.
+
+**Promotion is by hand, in this order:**
+
+1. CI is green on the commit (`.github/workflows/architecture.yml`).
+2. The commit is deployed to staging, and checked there.
+3. The same commit is deployed to production. A commit that did not run on staging does not
+   go to production.
+
+Automatic deployment does not exist yet: it is
+[#201](https://github.com/EPF-MDE/OceENS/issues/201).
+
+Each environment has its own `.env` on the server, never committed. Nothing in it is copied
+from one to the other without a look at this table:
+
+| | Staging | Production |
+|---|---------|------------|
+| Sign-in | [Dev sign-in](#dev-sign-in), to try every role: `AUTH_MODE=dev`, with its own `DEV_LOGIN_KEY`, never empty | [Entra](#authentication-with-microsoft-entra-id-oauth-20): `AUTH_MODE` unset. `/dev/login` answers 404 |
+| `SECRET_KEY` | Its own, so that sessions survive a restart | Its own, required: without it the application refuses to start |
+| `REDIRECT_URI` | Not used by the dev sign-in | Its own, declared in the Azure portal |
+| `LOCAL_DATABASE_DIR` | Its own volume, holding the demo data of the first start | Its own volume, holding the real data |
+| Summaries | `RUN_SUMMARIES_DAEMON=1` | `RUN_SUMMARIES_DAEMON=1` |
+| LLM provider | The default one (`DEFAULT_PROVIDER_*`), with its own `LLM_API_KEY` | The default one, or those an administrator adds, with its own `LLM_API_KEY` |
+| `POSTHOG_ENVIRONMENT` | `staging` | `production` |
+
+- **Data**: the two share none. Never copy production's database to staging: whoever holds
+  staging's `DEV_LOGIN_KEY` can sign in as anyone.
+- **Volume**: with `docker run`, `LOCAL_DATABASE_DIR` must name a directory that is mounted
+  *inside* the container, e.g.
+  `docker run -v /srv/oceens-staging:/data -e LOCAL_DATABASE_DIR=/data …`. With Compose, it
+  names the directory of the *host*, e.g. `LOCAL_DATABASE_DIR=/srv/oceens-staging`, and
+  `docker-compose.yaml` mounts it where the application writes. Give each environment its
+  own checkout, hence its own `.env` and its own `./database/` when the variable is empty,
+  and its own host port.
+- **Entra**: staging does not exercise it. To try a change to the Entra sign-in, switch
+  staging to Entra for that time, with its own `REDIRECT_URI` and the `ENTRA_*` settings.
+- **What a redeploy keeps**: what is in the mounted database directory, and the sessions as
+  long as `SECRET_KEY` does not change. The rest of the container is lost.
+
+---
+
 ## Deployment checklist
+
+For production; what staging sets differently is in [Environments](#environments).
 
 - [ ] `.env` created with the real Azure credentials and a dedicated `SECRET_KEY`
       (required unless `AUTH_MODE=dev`, otherwise the application refuses to start)

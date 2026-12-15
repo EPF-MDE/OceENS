@@ -5,7 +5,7 @@ This document serves as the authoritative guide for any agent (human or AI) work
 ## 1. Core Principles
 *   **Verification over Assumption**: Never assume a change works; prove it with `pytest` or command-line evidence.
 *   **Traceability**: Every significant architectural decision must be documented in `docs/adr/` or `GLOSSARY.md`.
-*   **Modular Integrity**: Business logic belongs in `src/oceens/services/`; routing logic belongs in `src/oceens/routers/`.
+*   **Modular Integrity**: Business logic belongs in its domain's package (`src/oceens/surveys/`, `src/oceens/accounts/`...), which knows nothing of HTTP (`docs/adr/0004-business-packages-know-nothing-of-http.md`); routing logic belongs in `src/oceens/routers/`.
 
 ## 2. The Golden Rules of OceENS Development
 1.  **Tests are Mandatory**: No feature is "Done" until a corresponding test exists and passes in `tests/`.
@@ -42,3 +42,17 @@ If a session begins to go "sour" (e.g., increasing errors, hallucinated imports,
 *   **Linting/Formatting**: `ruff`
 *   **Environment Management**: `uv sync` (creates `.venv`)
 *   **Launch Command**: `uv run oceens` (`./launch.sh` on the server)
+
+## 7. Package Boundaries
+Machine-checked, so read `src/oceens/README.md` before adding a package or importing across one. The two commands: `uv run tach check` and `uv run python scripts/check_cycles.py`.
+
+## 8. Agent Skills
+
+### Issue Tracker
+Issues live in GitHub Issues on `EPF-MDE/OceENS` (always pass `-R EPF-MDE/OceENS` to `gh`). See `docs/agents/issue-tracker.md`.
+
+### Triage Labels
+Default vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain Docs
+Single-context: `GLOSSARY.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.
