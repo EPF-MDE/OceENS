@@ -9,6 +9,7 @@ from oceens.core.roles import is_admin, role_name
 from oceens.core.security import (
     admin_only,
     can_duplicate_survey,
+    can_manage_survey,
     check_role,
     get_allowed_campuses,
     get_campus_manager_program_codes,
@@ -133,10 +134,13 @@ async def student_dashboard(request: Request, session: SessionDep):
     )
 
 
-def _board_context(user: dict, board: SurveyBoard, filters: SurveyFilters) -> dict:
+def _board_context(user: dict, roles: list[str], board: SurveyBoard, filters: SurveyFilters) -> dict:
     return {
         "user": user,
         "surveys": board.surveys,
+        "surveys_with_cost": [
+            survey["survey_id"] for survey in board.surveys if can_manage_survey(roles, survey["program"])
+        ],
         "stats_by_survey": board.stats_by_survey,
         "avg_stats": board.avg_stats,
         "available_school_years": board.available_school_years,
@@ -172,7 +176,7 @@ async def program_manager_dashboard(
     board = survey_board(session, allowed_programs, filters)
 
     context = {
-        **_board_context(user, board, filters),
+        **_board_context(user, roles, board, filters),
         "programs": board.programs,
         "allowed_programs":allowed_programs,
         "can_view_survey_students": True,
@@ -220,7 +224,7 @@ async def campus_manager_dashboard(
     board = survey_board(session, program_codes, filters, results_only=True)
 
     context = {
-        **_board_context(user, board, filters),
+        **_board_context(user, roles, board, filters),
         "allowed_campuses": allowed_campuses,
         "can_view_survey_students": False,
         "can_delete_survey": False,
@@ -308,7 +312,7 @@ async def facilitator_dashboard(
     board = survey_board(session, allowed_programs, filters)
 
     context = {
-        **_board_context(user, board, filters),
+        **_board_context(user, roles, board, filters),
         "programs": board.programs,
         "allowed_programs":allowed_programs,
         "can_view_survey_students": True,
@@ -344,7 +348,7 @@ async def admin_dashboard(
     board = survey_board(session, None, filters)
 
     context = {
-        **_board_context(user, board, filters),
+        **_board_context(user, roles, board, filters),
         "programs": board.programs,
         "campuses": board.campuses,
         "users": list_users(session),

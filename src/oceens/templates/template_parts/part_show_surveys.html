@@ -414,7 +414,7 @@
       {# Coût des synthèses de ce sondage. N'apparaît qu'une fois au moins une
       synthèse générée : avant, il n'y a rien à facturer et le bouton
       n'afficherait qu'un zéro trompeur. #}
-      {% if can_generate_summaries %}
+      {% if can_generate_summaries and survey['survey_id'] in surveys_with_cost %}
         {% set survey_done = summaries.get(survey['survey_id'], {}).get('summaries_done', 0) %}
         {% if survey_done > 0 %}
           <button type="button" class="row-icon row-icon-cost" title="Coût des synthèses de ce sondage"

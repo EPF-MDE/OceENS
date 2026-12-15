@@ -79,6 +79,7 @@ def test_the_admin_dashboard_shows_every_survey():
         "user": user(ADMIN),
         "surveys": [SURVEYS[6], SURVEYS[5] | {"campus": "Campus not found"},
                     SURVEYS[4], SURVEYS[3], SURVEYS[2], SURVEYS[1]],
+        "surveys_with_cost": [6, 5, 4, 3, 2, 1],
         "stats_by_survey": STATS,
         "avg_stats": nps(40, "green", surveys_count=3),
         "available_school_years": ["2025-2026", "2024-2025", "2023-2024"],
@@ -120,6 +121,7 @@ def test_the_program_manager_dashboard_shows_their_programs():
     assert by_code(context) == {
         "user": user(PROGRAM_MANAGER),
         "surveys": [SURVEYS[5], SURVEYS[2], SURVEYS[1]],
+        "surveys_with_cost": [5, 2, 1],
         "stats_by_survey": {1: STATS[1], 5: STATS[5]},
         "avg_stats": nps(50, "green", surveys_count=2),
         "available_school_years": ["2025-2026", "2024-2025", "2023-2024"],
@@ -136,6 +138,7 @@ def test_the_facilitator_dashboard_shows_their_programs():
     assert by_code(context) == {
         "user": user(FACILITATOR),
         "surveys": [SURVEYS[4], SURVEYS[3]],
+        "surveys_with_cost": [],
         "stats_by_survey": {3: {}, 4: STATS[4]},
         "avg_stats": nps(20, "red", surveys_count=1),
         "available_school_years": ["2025-2026", "2024-2025"],
@@ -152,6 +155,7 @@ def test_the_campus_manager_dashboard_shows_closed_surveys_with_respondents():
     assert context == {
         "user": user(CAMPUS_MANAGER),
         "surveys": [SURVEYS[4], SURVEYS[3], SURVEYS[1]],
+        "surveys_with_cost": [],
         "stats_by_survey": {1: STATS[1], 3: {}, 4: STATS[4]},
         "avg_stats": nps(30, "red", surveys_count=2),
         "available_school_years": ["2025-2026", "2024-2025"],
