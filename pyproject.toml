@@ -56,3 +56,10 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+# Une sélection étroite, que le code actuel passe : erreurs de syntaxe (E9),
+# comparaisons invalides (F63), instructions mal placées (F7). F82 (nom non
+# défini) n'y est pas encore : services/visualisation_data.py:214 renvoie un
+# `stats` jamais défini.
+[tool.ruff.lint]
+select = ["E9", "F63", "F7"]

@@ -1,5 +1,5 @@
-# The architecture check and the tests, run on every push and every pull
-# request. The architecture job is the
+# The architecture check, the lint, the tests and the image build, run on every
+# push and every pull request. The architecture job is the
 # same two commands as locally, from a fresh checkout: an import that reaches
 # past a package's public surface, or a cycle between packages, fails the run.
 #
@@ -59,3 +59,33 @@ jobs:
       # No .env: tests/conftest.py sets AUTH_MODE=dev and a temporary database.
       - name: Tests
         run: uv run pytest
+
+  # The rules are in pyproject.toml ([tool.ruff.lint]), so `uv run ruff check`
+  # reads the same set locally.
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.1.0
+        with:
+          enable-cache: true
+
+      - name: Install the project and its dev tools
+        run: uv sync --frozen
+
+      - name: Lint
+        run: uv run ruff check
+
+  # The image is built, never pushed: the job fails when the Dockerfile no
+  # longer builds from the repository.
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Build the container image
+        run: docker build --tag oceens:ci .
