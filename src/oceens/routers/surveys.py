@@ -1,23 +1,20 @@
 """Sondages : creation, lecture, modification, statut, suppression, export, visualisation."""
 
 from typing import List, Optional
-from datetime import datetime
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from starlette.background import BackgroundTasks
 from pydantic import BaseModel
-from sqlmodel import func, select
 from oceens.core.auth import get_current_user
 from oceens.core.database import SessionDep
-from oceens.models import Answer, Module, Option, Program, Question, Respondent, Section, Submission, Survey, User
-from oceens import surveys
+from oceens import questionnaires, surveys
 from oceens.core.dependencies import logger, templates
 from oceens.core import check_survey_access_and_status
 from oceens.core.security import can_manage_survey, get_results_program_codes, get_role_scopes, require_roles
 from oceens.sondage_loader import load_sondage_complet
 from oceens.services.export_csv import generate_csv_response
 from oceens.services.export_pdf import export_survey_to_pdf_service
-from oceens.services.visualisation_data import bilingual_text, get_visualisation_context2
+from oceens.services.visualisation_data import get_visualisation_context2
 
 router = APIRouter(tags=["API"], prefix="/api")
 
@@ -139,18 +136,11 @@ async def create_survey(
 def questionnaire_page(request: Request, survey_id: int, session: SessionDep):
     """Affiche le questionnaire à remplir par un étudiant convié.
 
-    Vérifie que l'étudiant est bien un respondent du sondage, puis assemble
-    tout le contexte d'affichage : sections, questions, options (bilingues),
-    modules groupés par UE. Cas particulier : une question NPS sans options
-    génère une échelle 0–10 à la volée.
+    Réservé aux étudiants conviés et au personnel qui gère la formation.
     """
-    survey = session.exec(
-        select(Survey).where(
-            Survey.survey_id == survey_id,
-        )
-    ).first()
-
-    if not survey:
+    try:
+        survey = surveys.get_survey(session, survey_id)
+    except surveys.SurveyError:
         request.session["survey_redirect_error"] = "not_found"
         return RedirectResponse(url="/", status_code=303)
 
@@ -168,197 +158,27 @@ def questionnaire_page(request: Request, survey_id: int, session: SessionDep):
         if survey.program in allowed_programs:
             is_authorized_staff = True
 
-
-    respondent = session.exec(
-        select(Respondent)
-        .join(User, User.user_id == Respondent.user_id)
-        .where(
-            Respondent.survey_id == survey_id,
-            func.lower(User.mail) == user_email.casefold(),
-        )
-    ).first()
-    if not (respondent or is_authorized_staff):
+    questionnaire = questionnaires.show_questionnaire(session, survey_id, user_email)
+    if not (questionnaire.invited or is_authorized_staff):
         request.session["survey_redirect_error"] = "access_denied"
         return RedirectResponse(url="/", status_code=303)
 
-    program = session.exec(
-        select(Program).where(Program.code == survey.program)
-    ).first()
-
-
-    # ── État du sondage ─────────────────────────────────────────────
-    survey_is_closed = (survey.status != 1)
-
-    # ── Vérifier si l'utilisateur connecté a déjà répondu ───────────
-    user_has_answered = respondent.submission_date is not None if respondent else None
-
-    # ── Chargement des données du questionnaire ─────────────────────
-    sections = session.exec(
-        select(Section)
-        .where(Section.template_id == survey.template_id)
-        .order_by(Section.order)
-    ).all()
-
-    questions = session.exec(
-        select(Question)
-        .join(Section,Section.section_id==Question.section_id)
-        .where(Section.template_id == survey.template_id)
-    ).all()
-
-    options = session.exec(
-        select(Option)
-        .join(Question,Question.question_id==Option.question_id)
-        .join(Section,Section.section_id==Question.section_id)
-        .where(Section.template_id == survey.template_id)
-    ).all()
-
-
-    modules = session.exec(
-        select(Module).where(Module.survey_id == survey_id)
-    ).all()
-
-    sections_data = []
-
-    for sec in sections:
-        sec_questions = [q for q in questions if q.section_id == sec.section_id]
-        sec_questions.sort(key=lambda q: q.question_id)
-
-        questions_data = []
-
-        for q in sec_questions:
-            q_options = [
-                o
-                for o in options
-                if o.question_id == q.question_id
-            ]
-            q_options.sort(key=lambda o: o.option_id)
-            option_items = [
-                {
-                    "option_id": o.option_id,
-                    "text": bilingual_text(o.text_fr, o.text_en),
-                    "text_fr": o.text_fr or "",
-                    "text_en": o.text_en or "",
-                    "value": o.text_fr or o.text_en or "",
-                    "is_positive": (
-                        None if o.is_positive is None else bool(o.is_positive)
-                    ),
-                }
-                for o in q_options
-            ]
-            if q.question_type == "NPS" and not option_items:
-                option_items = [
-                    {
-                        "option_id": None,
-                        "text": str(score),
-                        "text_fr": str(score),
-                        "text_en": str(score),
-                        "value": str(score),
-                        "is_positive": None,
-                    }
-                    for score in range(0, 11)
-                ]
-
-            questions_data.append(
-                {
-                    "question_id": q.question_id,
-                    "text": bilingual_text(q.text_fr, q.text_en),
-                    "text_fr": q.text_fr or "",
-                    "text_en": q.text_en or "",
-                    "question_type": q.question_type,
-                    "is_optional": bool(q.is_optional),
-                    "category": sec.name,
-                    "options": option_items,
-                }
-            )
-
-        sections_data.append(
-            {
-                "section_id": sec.section_id,
-                "name": sec.name,
-                "questions": questions_data,
-            }
-        )
-
-    module_section = next(
-        (
-            section
-            for section in sections_data
-            if section["name"] == "Module / Enseignant"
-        ),
-        None,
-    )
-    module_attendance_question = None
-    if module_section:
-        module_attendance_question = next(
-            (
-                question
-                for question in module_section["questions"]
-                if question["question_type"] == "QCU_Attendance"
-            ),
-            None,
-        )
-
-    modules_data = []
-
-    for mod in modules:
-        teachers = []
-        if mod.teacher:
-            teachers = [
-                teacher.strip()
-                for teacher in mod.teacher.split(",")
-                if teacher.strip()
-            ]
-
-        modules_data.append(
-            {
-                "module_id": mod.module_id,
-                "name": mod.name,
-                "ue": mod.ue,
-                "teachers": teachers,
-                "one_teacher_in_list": bool(mod.one_teacher_in_list),
-            }
-        )
-
-    # ── Grouper les modules par UE ───────────────────────────────────
-    ues_data = {}
-
-    for mod_data in modules_data:
-        ue_name = mod_data["ue"] or "Sans UE"
-
-        if ue_name not in ues_data:
-            ues_data[ue_name] = {
-                "name": ue_name,
-                "modules": [],
-            }
-
-        ues_data[ue_name]["modules"].append(mod_data)
-
-    ues_list = list(ues_data.values())
     return templates.TemplateResponse(
         request=request,
         name="dashboard/survey.html",
         context={
             "request": request,
-            "survey": {
-                "template_id": survey.template_id,
-                "survey_id": survey.survey_id,
-                "campus": program.campus if program else "Campus non trouvé",
-                "program": survey.program,
-                "semester": survey.semester,
-                "school_year": survey.school_year,
-                "status": survey.status,
-            },
-            "program": {
-                "code": program.code if program else survey.program,
-                "name": program.name if program else survey.program,
-            },
-            "sections": sections_data,
-            "modules": modules_data,
-            "ues": ues_list,
-            "module_section": module_section,
-            "module_attendance_question": module_attendance_question,
-            "survey_is_closed": survey_is_closed,
-            "user_has_answered": user_has_answered,
+            "survey": questionnaire.survey,
+            "program": questionnaire.program,
+            "sections": questionnaire.sections,
+            "modules": questionnaire.modules,
+            "ues": questionnaire.ues,
+            "module_section": questionnaire.module_section,
+            "module_attendance_question": questionnaire.module_attendance_question,
+            "survey_is_closed": questionnaire.is_closed,
+            "user_has_answered": (
+                questionnaire.has_answered if questionnaire.invited else None
+            ),
             "user": user,
         },
     )
@@ -391,12 +211,9 @@ def submit_reponses(
 ):
     """Enregistre les réponses d'un étudiant à un sondage.
 
-    Contrôles successifs : connecté, connu en base, sondage existant et ouvert,
-    étudiant convié, pas déjà répondu, questions/options valides. Puis crée une
-    Submission + les Answer, et marque le Respondent comme ayant répondu.
-    Le tout dans une transaction (rollback en cas d'erreur).
+    Les contrôles et la transaction sont dans `oceens.questionnaires`.
     """
-    # 1. Authentification : récupérer l'utilisateur connecté (Azure Entra ID)
+    # Authentification : récupérer l'utilisateur connecté (Azure Entra ID)
     user = get_current_user(request)
     if not user:
         return JSONResponse(
@@ -404,156 +221,22 @@ def submit_reponses(
             status_code=401,
         )
 
-    # 2. Résoudre l'user_id depuis l'email de l'utilisateur connecté
-    db_user = session.exec(
-        select(User).where(User.mail == user["email"].casefold())
-    ).first()
-    if not db_user:
-        return JSONResponse(
-            content={
-                "error": "Utilisateur "
-                + user["email"]
-                + "non trouvé dans la base de données."
-            },
-            status_code=403,
+    answers = [
+        questionnaires.NewAnswer(
+            question_id=answer.question_id,
+            value=answer.value,
+            option_id=answer.option_id,
+            module_id=answer.module_id,
+            teacher=answer.teacher,
         )
-
-    # 3. Vérifier que le survey existe
-    survey = session.exec(
-        select(Survey).where(
-            Survey.survey_id == survey_id,
-        )
-    ).first()
-    if not survey:
-        return JSONResponse(
-            content={"error": "Survey introuvable."}, status_code=409
-        )
-
-    if survey.status == 0:
-        return JSONResponse(
-            content={"error": "Le sondage est fermé"}, status_code=403
-        )
-
-    # 4. Vérifier que cet élève est assigné à ce sondage (table Respondent)
-    #    Règle stricte : pas de INSERT, UPDATE uniquement
-    respondent = session.exec(
-        select(Respondent).where(
-            Respondent.survey_id == survey_id,
-            Respondent.user_id == db_user.user_id,
-        )
-    ).first()
-    if not respondent:
-        return JSONResponse(
-            content={
-                "error": "Vous n'êtes pas autorisé ou assigné à répondre à ce sondage."
-            },
-            status_code=403,
-        )
-
-    # 5. Vérifier que l'élève n'a pas déjà soumis ses réponses
-    if (
-        respondent.submission_date != None
-    ):  # submission_date NOT NULL = has_answered
-        return JSONResponse(
-            content={
-                "error": "Vous avez déjà soumis vos réponses pour ce sondage."
-            },
-            status_code=409,
-        )
-
-    # 6. Sécurité anti-triche : vérifier que toutes les questions soumises
-    #    appartiennent bien au template de ce sondage (pas d'injection d'IDs)
-    submitted_question_ids = {rep.question_id for rep in submission.answers}
-    valid_question_ids = set()
-    if submitted_question_ids:
-        valid_question_ids = set(
-            session.exec(
-                select(Question.question_id)
-                .join(Section, Section.section_id == Question.section_id)
-                .where(
-                    Section.template_id == survey.template_id,
-                    Question.question_id.in_(submitted_question_ids),
-                )
-            ).all()
-        )
-
-    invalid_question_ids = submitted_question_ids - valid_question_ids
-    if invalid_question_ids:
-        return JSONResponse(
-            content={
-                "error": "Question(s) hors du questionnaire : "
-                + ", ".join(map(str, sorted(invalid_question_ids)))
-            },
-            status_code=422,
-        )
-
-    # 7. Vérifier que chaque option choisie existe ET correspond à sa question
-    submitted_option_ids = {
-        rep.option_id for rep in submission.answers if rep.option_id is not None
-    }
-    options_by_id = {}
-    if submitted_option_ids:
-        option_rows = session.exec(
-            select(Option).where(Option.option_id.in_(submitted_option_ids))
-        ).all()
-        options_by_id = {option.option_id: option for option in option_rows}
-
-    for rep in submission.answers:
-        if rep.option_id is None:
-            continue
-        option = options_by_id.get(rep.option_id)
-        if option is None or option.question_id != rep.question_id:
-            return JSONResponse(
-                content={
-                    "error": (
-                        f"Option {rep.option_id} invalide pour la question "
-                        f"{rep.question_id}."
-                    )
-                },
-                status_code=422,
-            )
-
+        for answer in submission.answers
+    ]
     try:
-        with session.begin_nested():
-            # Création d'une soumission anonyme.
-            # SQLite génère automatiquement submission_id via l'autoincrement.
-            new_submission = Submission(
-                survey_id=survey_id,
-                created_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            )
-            session.add(new_submission)
-            session.flush()  # Pour obtenir submission_id généré
-
-            submission_id = new_submission.submission_id
-
-            # Insérer chaque réponse individuelle dans la table answers
-            for rep in submission.answers:
-                selected_option = options_by_id.get(rep.option_id)
-                new_reponse = Answer(
-                    module_id=rep.module_id,
-                    teacher=rep.teacher,
-                    question_id=rep.question_id,
-                    option_id=rep.option_id,
-                    submission_id=submission_id,
-                    value=(
-                        selected_option.text_fr or selected_option.text_en
-                        if selected_option
-                        else rep.value
-                    ),
-                )
-                session.add(new_reponse)
-
-            # UPDATE de la ligne Respondent : marquer comme répondu
-            respondent.submission_date = datetime.now().strftime(
-                "%Y-%m-%d %H:%M:%S"
-            )
-            session.add(respondent)
-
-        # Commit de la transaction principale
-        session.commit()
-
+        questionnaires.submit_answers(session, survey_id, user["email"], answers)
+    except questionnaires.QuestionnaireError as refusal:
+        status_code, error = _refused_answers(refusal, user["email"])
+        return JSONResponse(content={"error": error}, status_code=status_code)
     except Exception as e:
-        session.rollback()
         return JSONResponse(
             content={"error": f"Erreur lors de l'enregistrement : {str(e)}"},
             status_code=500,
@@ -561,8 +244,23 @@ def submit_reponses(
 
     return {
         "message": "Réponses enregistrées avec succès",
-        # "user_id": db_user.user_id,
     }
+
+
+def _refused_answers(refusal: questionnaires.QuestionnaireError, email: str) -> tuple[int, str]:
+    """Le statut et le texte de chaque refus des réponses."""
+    question_ids = ", ".join(map(str, refusal.question_ids))
+    return {
+        "unknown_user": (403, f"Utilisateur {email}non trouvé dans la base de données."),
+        "unknown_survey": (409, "Survey introuvable."),
+        "survey_closed": (403, "Le sondage est fermé"),
+        "not_invited": (403, "Vous n'êtes pas autorisé ou assigné à répondre à ce sondage."),
+        "already_answered": (409, "Vous avez déjà soumis vos réponses pour ce sondage."),
+        "unknown_questions": (422, f"Question(s) hors du questionnaire : {question_ids}"),
+        "invalid_option": (
+            422, f"Option {refusal.option_id} invalide pour la question {question_ids}."
+        ),
+    }[refusal.reason]
 
 
 @router.post("/surveys/{survey_id}/status")
