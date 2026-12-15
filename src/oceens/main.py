@@ -29,7 +29,7 @@ from starlette.middleware.sessions import SessionMiddleware
 import uvicorn
 
 from oceens import production_signals
-from oceens.core.auth import AUTH_MODE, SECRET_KEY, SESSION_IDLE_SECONDS, is_ended, router as auth_router
+from oceens.core.auth import SESSION_IDLE_SECONDS, is_ended, router as auth_router, sign_in_settings
 from oceens.core.database import create_db_and_tables, engine
 from oceens.core.dependencies import logger
 from oceens.core.seed import DEFAULT_PROVIDER_NAME, seed_all_if_necessary
@@ -198,10 +198,9 @@ def create_app():
     # SessionMiddleware (authentification)
     app.add_middleware(
         SessionMiddleware,
-        secret_key=SECRET_KEY,
+        secret_key=sign_in_settings.secret_key,
         max_age=SESSION_IDLE_SECONDS,
-        # En mode dev, le cookie doit passer en http://localhost
-        https_only=AUTH_MODE != "dev",
+        https_only=sign_in_settings.https_only,
         same_site="lax",
     )
 

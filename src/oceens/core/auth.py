@@ -36,6 +36,7 @@ from oceens.models import (
 )
 from dotenv import load_dotenv
 
+from dataclasses import dataclass, field
 import hmac
 import secrets
 import uuid
@@ -54,73 +55,107 @@ load_dotenv()
 
 logger = logging.getLogger("uvicorn")
 
-# ┌─ Mode d'authentification ─────────────────────────────────────────────────┐
-# "entra" (défaut) : Microsoft Entra ID ; "dev" : connexion de développement
-AUTH_MODE = os.environ.get("AUTH_MODE", "entra").strip().lower() or "entra"
-if AUTH_MODE not in ("entra", "dev"):
-    logger.critical(f"INVALID AUTH_MODE {AUTH_MODE!r}: expected 'entra' or 'dev'")
-    sys.exit(1)
 
-# Clé optionnelle exigée par POST /dev/login (vide = non définie)
-DEV_LOGIN_KEY = os.environ.get("DEV_LOGIN_KEY") or None
-if AUTH_MODE == "dev":
-    logger.warning(
-        "AUTH_MODE=dev: connexion de développement active, NE PAS UTILISER EN PRODUCTION "
-        f"(DEV_LOGIN_KEY {'définie' if DEV_LOGIN_KEY else 'non définie : connexion ouverte'})"
+@dataclass(frozen=True)
+class SignInSettings:
+    """Tout ce que la connexion lit dans l'environnement, une fois, à l'import.
+
+    Les secrets sont hors du `repr`, pour ne jamais finir dans un log.
+    """
+
+    # "entra" (défaut) : Microsoft Entra ID ; "dev" : connexion de développement
+    mode: str
+    # Clé optionnelle exigée par POST /dev/login
+    dev_login_key: str | None = field(repr=False)
+    allowed_domains: tuple[str, ...]
+    entra_client_id: str | None
+    entra_client_secret: str | None = field(repr=False)
+    entra_tenant_id: str | None
+    # URL où Microsoft redirige après authentification
+    redirect_uri: str
+    # Clé de signature des cookies de session
+    secret_key: str = field(repr=False)
+
+    @property
+    def is_dev(self) -> bool:
+        return self.mode == "dev"
+
+    @property
+    def https_only(self) -> bool:
+        """En mode dev, le cookie de session doit passer en http://localhost."""
+        return not self.is_dev
+
+    @property
+    def entra_authority(self) -> str:
+        return f"https://login.microsoftonline.com/{self.entra_tenant_id}"
+
+
+def _read_sign_in_settings() -> SignInSettings:
+    """Lit et contrôle les réglages ; sort avec le code 1 si l'un d'eux manque.
+
+    Ce que chaque mode exige :
+    - entra : ENTRA_CLIENT_ID, ENTRA_CLIENT_SECRET, ENTRA_TENANT_ID, SECRET_KEY ;
+    - dev : rien. ALLOWED_DOMAINS vaut alors epf.fr,epfedu.fr, et SECRET_KEY
+      est tirée au hasard.
+    """
+    mode = os.environ.get("AUTH_MODE", "entra").strip().lower() or "entra"
+    if mode not in ("entra", "dev"):
+        logger.critical(f"INVALID AUTH_MODE {mode!r}: expected 'entra' or 'dev'")
+        sys.exit(1)
+    is_dev = mode == "dev"
+
+    dev_login_key = os.environ.get("DEV_LOGIN_KEY") or None
+    if is_dev:
+        logger.warning(
+            "AUTH_MODE=dev: connexion de développement active, NE PAS UTILISER EN PRODUCTION "
+            f"(DEV_LOGIN_KEY {'définie' if dev_login_key else 'non définie : connexion ouverte'})"
+        )
+    elif dev_login_key:
+        logger.warning("DEV_LOGIN_KEY est ignorée car AUTH_MODE=entra")
+
+    client_id = os.environ.get("ENTRA_CLIENT_ID")
+    client_secret = os.environ.get("ENTRA_CLIENT_SECRET")
+    tenant_id = os.environ.get("ENTRA_TENANT_ID")
+    if not is_dev and not all((client_id, client_secret, tenant_id)):
+        logger.critical("MISSING ENTRA INFO. Please check .env")
+        sys.exit(1)
+
+    # Sans clé, un cookie forgé suffirait pour se connecter en tant que n'importe qui.
+    secret_key = os.environ.get("SECRET_KEY", "").strip()
+    if not secret_key:
+        if not is_dev:
+            logger.critical("MISSING SECRET_KEY. Required with AUTH_MODE=entra, please check .env")
+            sys.exit(1)
+        secret_key = secrets.token_urlsafe(32)
+        logger.warning("SECRET_KEY non définie : clé de session aléatoire, les sessions seront perdues au redémarrage")
+
+    allowed_domains = os.environ.get("ALLOWED_DOMAINS") or ("epf.fr,epfedu.fr" if is_dev else "")
+
+    return SignInSettings(
+        mode=mode,
+        dev_login_key=dev_login_key,
+        allowed_domains=tuple(allowed_domains.split(",")),
+        entra_client_id=client_id,
+        entra_client_secret=client_secret,
+        entra_tenant_id=tenant_id,
+        redirect_uri=os.environ.get("REDIRECT_URI", "https://localhost/auth/callback"),
+        secret_key=secret_key,
     )
-elif DEV_LOGIN_KEY:
-    logger.warning("DEV_LOGIN_KEY est ignorée car AUTH_MODE=entra")
+
+
+sign_in_settings = _read_sign_in_settings()
+AUTH_MODE = sign_in_settings.mode
 
 # Exposés à tous les templates (bandeau du mode dev dans le header partagé)
-templates.env.globals["auth_mode"] = AUTH_MODE
-templates.env.globals["dev_login_key_set"] = bool(DEV_LOGIN_KEY)
-# └───────────────────────────────────────────────────────────────────────────┘
+templates.env.globals["auth_mode"] = sign_in_settings.mode
+templates.env.globals["dev_login_key_set"] = bool(sign_in_settings.dev_login_key)
 
-# ┌─ Domaines autorisés ──────────────────────────────────────────────────────┐
-ALLOWED_DOMAINS = (
-    os.environ.get("ALLOWED_DOMAINS")
-    or ("epf.fr,epfedu.fr" if AUTH_MODE == "dev" else "")
-).split(",")
-# Format : "example.com,company.fr" en variable d'environnement
-# Accepte des domaines multiples séparés par des virgules
-# └───────────────────────────────────────────────────────────────────────────┘
-
+# Droits demandés à l'utilisateur (accès au profil basique)
+SCOPES = ["User.Read"]
 
 # Un seul des deux routeurs est exposé (`router`, en bas du module)
 entra_router = APIRouter()
 dev_router = APIRouter()
-
-# ┌─ Configuration Azure Entra ID (variables d'environnement) ──────────────┐
-# Ces informations viennent du portail Azure Entra ID
-CLIENT_ID = os.environ.get("ENTRA_CLIENT_ID")
-# ID unique de l'application dans Azure Entra
-CLIENT_SECRET = os.environ.get("ENTRA_CLIENT_SECRET")
-# Clé secrète pour l'authentification (confidentielle)
-TENANT_ID = os.environ.get("ENTRA_TENANT_ID")
-if AUTH_MODE == "entra" and (CLIENT_ID == None or CLIENT_SECRET == None or TENANT_ID == None):
-    logger.critical("MISSING ENTRA INFO. Please check .env")
-    sys.exit(1)
-# ID du "tenant" (organisation) dans Azure Entra
-AUTHORITY = f"https://login.microsoftonline.com/{TENANT_ID}"
-# URL de base pour toutes les demandes d'authentification Microsoft
-REDIRECT_URI = os.environ.get("REDIRECT_URI", "https://localhost/auth/callback")
-# URL où Microsoft redirige après authentification
-SCOPES = ["User.Read"]
-# Droits demandés à l'utilisateur (accès au profil basique)
-# └───────────────────────────────────────────────────────────────────────────┘
-
-# ┌─ Clé de session ──────────────────────────────────────────────────────────┐
-# Clé de signature des cookies de session (vide = non définie). Sans elle, un
-# cookie forgé suffirait pour se connecter en tant que n'importe qui.
-SECRET_KEY = os.environ.get("SECRET_KEY", "").strip() or None
-if SECRET_KEY is None:
-    if AUTH_MODE == "entra":
-        logger.critical("MISSING SECRET_KEY. Required with AUTH_MODE=entra, please check .env")
-        sys.exit(1)
-    # Mode dev : clé aléatoire, les sessions ne survivent pas à un redémarrage
-    SECRET_KEY = secrets.token_urlsafe(32)
-    logger.warning("SECRET_KEY non définie : clé de session aléatoire, les sessions seront perdues au redémarrage")
-# └───────────────────────────────────────────────────────────────────────────┘
 
 # Durée sans requête après laquelle il faut se reconnecter (issue #102).
 SESSION_IDLE_SECONDS = 6 * 60 * 60
@@ -176,9 +211,9 @@ def _build_msal_app():
     - Stockage et renouvellement des tokens
     """
     return msal.ConfidentialClientApplication(
-        CLIENT_ID,
-        authority=AUTHORITY,
-        client_credential=CLIENT_SECRET,  # Authentification de l'application
+        sign_in_settings.entra_client_id,
+        authority=sign_in_settings.entra_authority,
+        client_credential=sign_in_settings.entra_client_secret,  # Authentification de l'application
     )
 
 
@@ -187,7 +222,7 @@ def _is_email_allowed(email: str) -> bool:
     if not email:
         return False
     domain = email.split("@")[1].lower()
-    return domain in [d.lower().strip() for d in ALLOWED_DOMAINS if d]
+    return domain in [d.lower().strip() for d in sign_in_settings.allowed_domains if d]
 
 
 # ┌─ Route 1/3 : Initier la connexion ────────────────────────────────────────┐
@@ -222,7 +257,7 @@ async def login(request: Request):
     auth_url = _build_msal_app().get_authorization_request_url(
         scopes=SCOPES,  # Droits demandés
         state=state,  # Code de sécurité CSRF
-        redirect_uri=REDIRECT_URI,  # Où revenir après authentification
+        redirect_uri=sign_in_settings.redirect_uri,  # Où revenir après authentification
     )
     return RedirectResponse(auth_url)
 
@@ -268,11 +303,11 @@ async def auth_callback(request: Request):
     # └──────────────────────────────────────────────────────────────────────┘
 
     # Échange le code d'authentification contre un token d'accès
-    # C'est un appel sécurisé de serveur à serveur (CLIENT_SECRET est transmis)
+    # C'est un appel sécurisé de serveur à serveur (ENTRA_CLIENT_SECRET est transmis)
     token_result = _build_msal_app().acquire_token_by_authorization_code(
         code=request.query_params["code"],
         scopes=SCOPES,
-        redirect_uri=REDIRECT_URI,
+        redirect_uri=sign_in_settings.redirect_uri,
     )
 
     # Vérification d'erreur : Microsoft a-t-il rejeté le code?
@@ -295,7 +330,7 @@ async def auth_callback(request: Request):
     #  Vérifier le domaine de l'email
     if not _is_email_allowed(email):
         return Response(
-            f"Accès refusé : domaine non autorisé. Domaines acceptés: {', '.join(ALLOWED_DOMAINS)}",
+            f"Accès refusé : domaine non autorisé. Domaines acceptés: {', '.join(sign_in_settings.allowed_domains)}",
             status_code=403,
         )
 
@@ -393,7 +428,7 @@ async def logout(request: Request):
     # Redirige vers le logout Microsoft pour déconnecter aussi de là-bas
     # Les utilisateurs seront déconnectés de tous les services Microsoft
     response = RedirectResponse(
-        f"{AUTHORITY}/oauth2/v2.0/logout?post_logout_redirect_uri={REDIRECT_URI.split('/auth')[0]}"
+        f"{sign_in_settings.entra_authority}/oauth2/v2.0/logout?post_logout_redirect_uri={sign_in_settings.redirect_uri.split('/auth')[0]}"
     )
     # Supprime le cookie de session (dev fallback)
     response.delete_cookie("session_token")
@@ -455,7 +490,7 @@ def dev_login_page(request: Request, session: SessionDep):
         name="dev_login.html",
         context={
             "role_groups": ordered_groups,
-            "key_required": bool(DEV_LOGIN_KEY),
+            "key_required": bool(sign_in_settings.dev_login_key),
             "user": get_current_user(request),
         },
     )
@@ -477,15 +512,15 @@ async def dev_login(
     3. Récupérer ou créer l'utilisateur (mail inconnu = nouvel étudiant)
     4. Remplacer la session par {id, user: {name, email}} puis rediriger vers la racine
     """
-    if DEV_LOGIN_KEY and not hmac.compare_digest(
-        (key or "").encode(), DEV_LOGIN_KEY.encode()
+    if sign_in_settings.dev_login_key and not hmac.compare_digest(
+        (key or "").encode(), sign_in_settings.dev_login_key.encode()
     ):
         return Response("Clé de connexion de développement invalide", status_code=401)
 
     email = email.strip()
     if "@" not in email or not _is_email_allowed(email):
         return Response(
-            f"Accès refusé : domaine non autorisé. Domaines acceptés: {', '.join(ALLOWED_DOMAINS)}",
+            f"Accès refusé : domaine non autorisé. Domaines acceptés: {', '.join(sign_in_settings.allowed_domains)}",
             status_code=403,
         )
 
@@ -504,6 +539,6 @@ async def dev_logout(request: Request):
     return RedirectResponse(url="/")
 
 
-router = dev_router if AUTH_MODE == "dev" else entra_router
+router = dev_router if sign_in_settings.is_dev else entra_router
 
 # └───────────────────────────────────────────────────────────────────────────┘
