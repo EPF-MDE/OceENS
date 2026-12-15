@@ -3,15 +3,15 @@
 from typing import Optional
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import JSONResponse
-from sqlmodel import delete, func, select
-from oceens.core.auth import get_current_user
+from sqlmodel import delete, select
 from oceens.core.database import SessionDep
-from oceens.models import Answer, Question, Role, Section, Template, User
+from oceens.core.security import signed_in_user
+from oceens.models import Answer, Question, Section, Template
 
 router = APIRouter(tags=["API"], prefix="/api")
 
 # Deux garde-fous reviennent dans toutes les routes de ce module :
-#   1. Contrôle admin (get_current_user + group_concat des rôles).
+#   1. Contrôle admin (signed_in_user, puis "admin" dans les rôles).
 #   2. "Template actif → interdit de modifier" : on ne touche pas à un modèle
 #      en cours d'utilisation ; il faut d'abord le désactiver.
 #   3. Pour les questions : "réponses existantes → interdit de modifier/supprimer"
@@ -29,16 +29,9 @@ def create_section(
     section_type: Optional[str] = Form(None),
 ):
     """Crée une section dans un template (qui doit être inactif)."""
-    user = get_current_user(request)
+    user, roles = signed_in_user(request, session)
     if not user:
         return JSONResponse({"error": "Non authentifié."}, status_code=401)
-
-    roles_query = session.exec(
-        select(func.group_concat(Role.role))
-        .join(User, Role.user_id == User.user_id, isouter=True)
-        .where(User.mail == user["email"].casefold())
-    ).first()
-    roles = roles_query.split(",") if roles_query else ["student"]
 
     if "admin" not in roles:
         return JSONResponse({"error": "Accès refusé."}, status_code=403)
@@ -76,16 +69,9 @@ def update_section(
     section_type: Optional[str] = Form(None),
 ):
     """Met à jour une section (template parent devant être inactif)."""
-    user = get_current_user(request)
+    user, roles = signed_in_user(request, session)
     if not user:
         return JSONResponse({"error": "Non authentifié."}, status_code=401)
-
-    roles_query = session.exec(
-        select(func.group_concat(Role.role))
-        .join(User, Role.user_id == User.user_id, isouter=True)
-        .where(User.mail == user["email"].casefold())
-    ).first()
-    roles = roles_query.split(",") if roles_query else ["student"]
 
     if "admin" not in roles:
         return JSONResponse({"error": "Accès refusé."}, status_code=403)
@@ -115,16 +101,9 @@ def update_section(
 @router.delete("/sections/{section_id}")
 def delete_section(request: Request, section_id: int, session: SessionDep):
     """Supprime une section, sauf si ses questions ont déjà des réponses (409)."""
-    user = get_current_user(request)
+    user, roles = signed_in_user(request, session)
     if not user:
         return JSONResponse({"error": "Non authentifié."}, status_code=401)
-
-    roles_query = session.exec(
-        select(func.group_concat(Role.role))
-        .join(User, Role.user_id == User.user_id, isouter=True)
-        .where(User.mail == user["email"].casefold())
-    ).first()
-    roles = roles_query.split(",") if roles_query else ["student"]
 
     if "admin" not in roles:
         return JSONResponse({"error": "Accès refusé."}, status_code=403)
@@ -174,16 +153,9 @@ def create_question(
     is_optional: int = Form(0),
 ):
     """Crée une question dans une section (template parent devant être inactif)."""
-    user = get_current_user(request)
+    user, roles = signed_in_user(request, session)
     if not user:
         return JSONResponse({"error": "Non authentifié."}, status_code=401)
-
-    roles_query = session.exec(
-        select(func.group_concat(Role.role))
-        .join(User, Role.user_id == User.user_id, isouter=True)
-        .where(User.mail == user["email"].casefold())
-    ).first()
-    roles = roles_query.split(",") if roles_query else ["student"]
 
     if "admin" not in roles:
         return JSONResponse({"error": "Accès refusé."}, status_code=403)
@@ -226,16 +198,9 @@ def update_question(
     is_optional: int = Form(0),
 ):
     """Met à jour une question, sauf si elle a déjà des réponses (409)."""
-    user = get_current_user(request)
+    user, roles = signed_in_user(request, session)
     if not user:
         return JSONResponse({"error": "Non authentifié."}, status_code=401)
-
-    roles_query = session.exec(
-        select(func.group_concat(Role.role))
-        .join(User, Role.user_id == User.user_id, isouter=True)
-        .where(User.mail == user["email"].casefold())
-    ).first()
-    roles = roles_query.split(",") if roles_query else ["student"]
 
     if "admin" not in roles:
         return JSONResponse({"error": "Accès refusé."}, status_code=403)
@@ -278,16 +243,9 @@ def update_question(
 @router.delete("/questions/{question_id}")
 def delete_question(request: Request, question_id: int, session: SessionDep):
     """Supprime une question, sauf si elle a déjà des réponses (409)."""
-    user = get_current_user(request)
+    user, roles = signed_in_user(request, session)
     if not user:
         return JSONResponse({"error": "Non authentifié."}, status_code=401)
-
-    roles_query = session.exec(
-        select(func.group_concat(Role.role))
-        .join(User, Role.user_id == User.user_id, isouter=True)
-        .where(User.mail == user["email"].casefold())
-    ).first()
-    roles = roles_query.split(",") if roles_query else ["student"]
 
     if "admin" not in roles:
         return JSONResponse({"error": "Accès refusé."}, status_code=403)

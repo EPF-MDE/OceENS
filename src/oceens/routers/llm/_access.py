@@ -6,28 +6,10 @@ copies qui divergent — le jour où la règle change, il n'y a qu'un endroit à
 modifier, et pas d'écran oublié.
 """
 
-from sqlmodel import func, select
-
-from oceens.core.auth import get_current_user
-from oceens.models import Role, User
-
-
-def current_roles(request, session):
-    """Retourne `(utilisateur, rôles)`, ou `(None, [])` si non authentifié."""
-    user = get_current_user(request)
-    if not user:
-        return None, []
-
-    roles_query = session.exec(
-        select(func.group_concat(Role.role))
-        .join(User, Role.user_id == User.user_id, isouter=True)
-        .where(User.mail == user["email"].casefold())
-    ).first()
-
-    return user, roles_query.split(",") if roles_query else ["student"]
+from oceens.core.security import signed_in_user
 
 
 def is_admin(request, session):
     """Vrai si la requête émane d'un administrateur authentifié."""
-    user, roles = current_roles(request, session)
+    user, roles = signed_in_user(request, session)
     return bool(user) and "admin" in roles

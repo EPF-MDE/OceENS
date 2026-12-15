@@ -6,11 +6,10 @@ from typing import List, Optional
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlmodel import case, func, select
-from oceens.core.auth import get_current_user
 from oceens.core.database import SessionDep
 from oceens.models import Answer, Module, Option, Program, Prompt, Question, Respondent, Role, Submission, Summary, Survey, Template, User
 from oceens.core.dependencies import templates
-from oceens.core.security import VALID_ROLES, can_duplicate_survey, check_role, get_allowed_campuses, get_campus_manager_program_codes, get_results_program_codes, get_student_dashboard_redirect, parse_role_scopes, parse_rprm_formations, require_roles, role_to_dashboard_slug
+from oceens.core.security import VALID_ROLES, can_duplicate_survey, check_role, get_allowed_campuses, get_campus_manager_program_codes, get_results_program_codes, get_student_dashboard_redirect, get_role_scopes, parse_role_scopes, require_roles, role_to_dashboard_slug, signed_in_user
 from oceens.services.helpers import build_survey_prefill, filter_surveys, get_avg_stats, get_dashboard_navigation, get_stats_by_survey, teacher_sort_key
 
 router = APIRouter(tags=["Pages"])
@@ -24,18 +23,8 @@ async def index(request: Request, session: SessionDep):
     Page d'accueil. Si l'utilisateur est déjà connecté avec un rôle
     valide, redirection vers son dashboard. Sinon, affichage du login.
     """
-    user = get_current_user(request)
+    user, roles = signed_in_user(request, session)
     if user:
-        # Déterminer les formations autorisées pour un RP-RM
-        roles_query = session.exec(
-            select(func.group_concat(Role.role))
-            .join(User, Role.user_id == User.user_id, isouter=True)
-            .where(User.mail == user["email"].casefold())
-        ).first()
-        if roles_query:
-            roles = roles_query.split(",")
-        else:
-            roles = ["student"]
         slug = role_to_dashboard_slug(roles)
         dashboard_url = f"/dashboard/{slug}"
         survey_error = request.session.pop("survey_redirect_error", None)
@@ -70,10 +59,7 @@ def surveys_create(
         return RedirectResponse(url="/")
 
     # Déterminer les formations autorisées pour un RP-RM
-    allowed_programs = []
-    for role in roles:
-        if role.startswith("program_manager"):
-            allowed_programs.extend(parse_rprm_formations(role))
+    allowed_programs = get_role_scopes(roles, "program_manager")
 
     survey_prefill = None
     if duplicate_from is not None:
@@ -168,16 +154,9 @@ def surveys_create(
 @dashboard_router.get("/student", response_class=HTMLResponse)
 async def student_dashboard(request: Request, session: SessionDep):
     """Dashboard étudiant : liste des sondages auxquels il est convié."""
-    user = get_current_user(request)
+    user, roles = signed_in_user(request, session)
     if not user:
         return RedirectResponse(url="/")
-
-    roles_query = session.exec(
-        select(func.group_concat(Role.role))
-        .join(User, Role.user_id == User.user_id, isouter=True)
-        .where(User.mail == user["email"].casefold())
-    ).first()
-    roles = roles_query.split(",") if roles_query else ["student"]
 
     dashboard_redirect = get_student_dashboard_redirect(roles)
     if dashboard_redirect:
@@ -242,28 +221,14 @@ async def program_manager_dashboard(
     Les paramètres optionnels (année, semestre, filière) filtrent la liste
     affichée, dans la limite du périmètre de l'utilisateur.
     """
-    user = get_current_user(request)
-
+    user, roles = signed_in_user(request, session)
     if not user:
         return RedirectResponse(url="/")
-
-    roles_query = session.exec(
-        select(func.group_concat(Role.role))
-        .join(User, Role.user_id == User.user_id, isouter=True)
-        .where(User.mail == user["email"].casefold())
-    ).first()
-    if roles_query:
-        roles = roles_query.split(",")
-    else:
-        roles = ["student"]
 
     if not check_role(roles, ["program_manager", "admin"]):
         return RedirectResponse(url="/")
 
-    allowed_programs = []
-    for role in roles:
-        if role.startswith("program_manager"):
-            allowed_programs.extend(parse_rprm_formations(role))
+    allowed_programs = get_role_scopes(roles, "program_manager")
 
     # # Admin sans restriction : voit toutes les filières
     # if (allowed_programs is None or allowed_programs == []) and ("admin" in roles):
@@ -417,16 +382,9 @@ async def campus_manager_dashboard(
     Ce rôle consulte les résultats à l'échelle du campus sans diffuser les
     sondages (lien questionnaire et QR code masqués côté template).
     """
-    user = get_current_user(request)
+    user, roles = signed_in_user(request, session)
     if not user:
         return RedirectResponse(url="/")
-
-    roles_query = session.exec(
-        select(func.group_concat(Role.role))
-        .join(User, Role.user_id == User.user_id, isouter=True)
-        .where(User.mail == user["email"].casefold())
-    ).first()
-    roles = roles_query.split(",") if roles_query else ["student"]
 
     if not check_role(roles, ["campus_manager"]):
         return RedirectResponse(url="/")
@@ -556,16 +514,9 @@ async def teachers_analytics(
     Filtrable par année, semestre, filière et enseignant, dans le périmètre
     du rôle de l'utilisateur.
     """
-    user = get_current_user(request)
+    user, roles = signed_in_user(request, session)
     if not user:
         return RedirectResponse(url="/")
-
-    roles_query = session.exec(
-        select(func.group_concat(Role.role))
-        .join(User, Role.user_id == User.user_id, isouter=True)
-        .where(User.mail == user["email"].casefold())
-    ).first()
-    roles = roles_query.split(",") if roles_query else ["student"]
 
     if not check_role(roles, ["campus_manager", "program_manager"]):
         return RedirectResponse(url="/")
@@ -686,28 +637,14 @@ async def facilitator_dashboard(
     program: Optional[str] = None,
 ):
     """Dashboard animateur : sondages des filières qu'il anime (filtrable)."""
-    user = get_current_user(request)
-
+    user, roles = signed_in_user(request, session)
     if not user:
         return RedirectResponse(url="/")
-
-    roles_query = session.exec(
-        select(func.group_concat(Role.role))
-        .join(User, Role.user_id == User.user_id, isouter=True)
-        .where(User.mail == user["email"].casefold())
-    ).first()
-    if roles_query:
-        roles = roles_query.split(",")
-    else:
-        roles = ["student"]
 
     if not check_role(roles, ["facilitator", "admin"]):
         return RedirectResponse(url="/")
 
-    allowed_programs = []
-    for role in roles:
-        if role.startswith("facilitator"):
-            allowed_programs.extend(parse_rprm_formations(role))
+    allowed_programs = get_role_scopes(roles, "facilitator")
 
     # Admin sans restriction : voit toutes les filières
     # if (allowed_programs is None or allowed_programs == []) and ("admin" in roles):
@@ -871,20 +808,9 @@ async def admin_dashboard(
     program: Optional[str] = None,
 ):
     """Dashboard administrateur : vue globale de tous les sondages (filtrable)."""
-    user = get_current_user(request)
-
+    user, roles = signed_in_user(request, session)
     if not user:
         return RedirectResponse(url="/")
-
-    roles_query = session.exec(
-        select(func.group_concat(Role.role))
-        .join(User, Role.user_id == User.user_id, isouter=True)
-        .where(User.mail == user["email"].casefold())
-    ).first()
-    if roles_query:
-        roles = roles_query.split(",")
-    else:
-        roles = ["student"]
 
     if not ("admin" in roles):
         return RedirectResponse(url="/")

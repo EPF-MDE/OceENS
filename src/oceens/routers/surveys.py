@@ -12,7 +12,7 @@ from oceens.core.database import SessionDep
 from oceens.models import Answer, Module, Option, Program, Question, Respondent, Section, Submission, Survey, User
 from oceens.core.dependencies import logger, templates
 from oceens.core import check_survey_access_and_status
-from oceens.core.security import can_manage_survey, get_results_program_codes, parse_rprm_formations, require_roles
+from oceens.core.security import can_manage_survey, get_results_program_codes, get_role_scopes, require_roles
 from oceens.services.helpers import delete_survey_with_relations
 from oceens.sondage_loader import load_sondage_complet
 from oceens.services.export_csv import generate_csv_response
@@ -69,10 +69,7 @@ async def create_survey(
         )
 
     # ── Sécurité : vérifier que la program est autorisée pour le RP-RM ──
-    allowed_programs = []
-    for role in roles:
-        if role.startswith("program_manager"):
-            allowed_programs.extend(parse_rprm_formations(role))
+    allowed_programs = get_role_scopes(roles, "program_manager")
 
     if "admin" not in roles and survey.program not in allowed_programs:
         return JSONResponse(
@@ -284,19 +281,7 @@ def questionnaire_page(request: Request, survey_id: int, session: SessionDep):
     if "admin" in roles:
         is_authorized_staff = True
     else:
-        allowed_programs = []
-        for role in roles:
-            if role.startswith("program_manager"):
-                allowed_programs.extend(parse_rprm_formations(role))
-            elif role.startswith("facilitator"):
-                # Check if facilitator has scope for this program
-                # Assuming facilitator roles might also have scopes like "facilitator:PROG"
-                # or just "facilitator"
-                # Let's check parse_rprm_formations usage.
-                # In create_survey, it's used for program_manager.
-                # Let's see if we can use parse_rprm_formations for facilitator too if they are scoped.
-                allowed_programs.extend(parse_rprm_formations(role))
-        
+        allowed_programs = get_role_scopes(roles, "program_manager") + get_role_scopes(roles, "facilitator")
         if survey.program in allowed_programs:
             is_authorized_staff = True
 
@@ -728,10 +713,7 @@ def update_survey_status(
             status_code=409,
         )
 
-    allowed_programs = []
-    for role in roles:
-        if role.startswith("program_manager"):
-            allowed_programs.extend(parse_rprm_formations(role))
+    allowed_programs = get_role_scopes(roles, "program_manager")
 
     if (
         not "admin" in roles

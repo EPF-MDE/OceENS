@@ -17,8 +17,9 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from oceens.core.database import SessionDep
 from oceens.core.dependencies import templates
+from oceens.core.security import signed_in_user
 from oceens.models import Survey
-from oceens.routers.llm._access import current_roles, is_admin
+from oceens.routers.llm._access import is_admin
 from oceens.services.llm_costs import format_cost, global_cost, survey_cost
 
 backend_router = APIRouter(tags=["Backend"], prefix="/backend")
@@ -85,7 +86,7 @@ def api_survey_cost(request: Request, survey_id: int, session: SessionDep):
     nombre de synthèses non chiffrables, pour que l'interface puisse dire que
     le total est partiel plutôt que de le présenter comme complet.
     """
-    user, roles = current_roles(request, session)
+    user, roles = signed_in_user(request, session)
     if not user:
         return JSONResponse({"ok": False, "error": "Non authentifié."}, status_code=401)
     if not COST_ROLES.intersection(roles):

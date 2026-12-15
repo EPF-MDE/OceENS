@@ -8,7 +8,7 @@ from oceens.core.database import SessionDep
 from oceens.models import Answer, Question, Submission, Summary
 from oceens.core.dependencies import logger
 from oceens.core import check_survey_access_and_status
-from oceens.core.security import parse_rprm_formations, require_roles
+from oceens.core.security import get_role_scopes, require_roles
 
 router = APIRouter(tags=["API"], prefix="/api")
 
@@ -34,10 +34,7 @@ def generate_summaries(request: Request, survey_id: int, request_data: SummaryRe
         return JSONResponse(content={"error": "Accès refusé."}, status_code=403)
 
     # Filières autorisées pour cet utilisateur (périmètre RP)
-    allowed_programs = []
-    for role in roles:
-        if role.startswith("program_manager"):
-            allowed_programs.extend(parse_rprm_formations(role))
+    allowed_programs = get_role_scopes(roles, "program_manager")
 
     # Vérifier accès au sondage + périmètre
     survey, error_or_warning, _, _ = check_survey_access_and_status(
@@ -122,10 +119,7 @@ def destroy_summaries(request: Request, survey_id: int, session: SessionDep):
         return JSONResponse(content={"error": "Accès refusé."}, status_code=403)
 
     # Filières autorisées (périmètre RP)
-    allowed_programs = []
-    for role in roles:
-        if role.startswith("program_manager"):
-            allowed_programs.extend(parse_rprm_formations(role))
+    allowed_programs = get_role_scopes(roles, "program_manager")
 
     # Vérifier accès au sondage + périmètre
     survey, error_or_warning, _, _ = check_survey_access_and_status(

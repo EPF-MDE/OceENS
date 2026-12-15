@@ -3,17 +3,17 @@
 from typing import Optional
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
-from sqlmodel import delete, func, select
-from oceens.core.auth import get_current_user
+from sqlmodel import delete, select
 from oceens.core.database import SessionDep
-from oceens.models import Option, Question, Role, Section, Survey, Template, User
+from oceens.models import Option, Question, Section, Survey, Template
 from oceens.core.dependencies import templates
+from oceens.core.security import signed_in_user
 
 api_router = APIRouter(tags=["API"], prefix="/api")
 backend_router = APIRouter(tags=["Backend"], prefix="/backend")
 
 # Comme ailleurs, chaque route commence par le même contrôle admin
-# (get_current_user + group_concat des rôles). Règle métier récurrente :
+# (signed_in_user, puis "admin" dans les rôles). Règle métier récurrente :
 # un template "actif" (utilisé) ne peut pas être modifié ni supprimé.
 
 
@@ -26,16 +26,9 @@ def backend_templates_page(request: Request, session: SessionDep):
     (sections par template, questions par section) pour éviter les requêtes
     imbriquées dans le template HTML.
     """
-    user = get_current_user(request)
+    user, roles = signed_in_user(request, session)
     if not user:
         return RedirectResponse(url="/")
-
-    roles_query = session.exec(
-        select(func.group_concat(Role.role))
-        .join(User, Role.user_id == User.user_id, isouter=True)
-        .where(User.mail == user["email"].casefold())
-    ).first()
-    roles = roles_query.split(",") if roles_query else ["student"]
 
     if "admin" not in roles:
         return RedirectResponse(url="/")
@@ -95,16 +88,9 @@ def create_template(
     name: Optional[str] = Form(None),
 ):
     """Crée un nouveau template vide."""
-    user = get_current_user(request)
+    user, roles = signed_in_user(request, session)
     if not user:
         return JSONResponse({"error": "Non authentifié."}, status_code=401)
-
-    roles_query = session.exec(
-        select(func.group_concat(Role.role))
-        .join(User, Role.user_id == User.user_id, isouter=True)
-        .where(User.mail == user["email"].casefold())
-    ).first()
-    roles = roles_query.split(",") if roles_query else ["student"]
 
     if "admin" not in roles:
         return JSONResponse({"error": "Accès refusé."}, status_code=403)
@@ -129,16 +115,9 @@ def update_template(
     name: Optional[str] = Form(None),
 ):
     """Renomme un template (interdit s'il est actif)."""
-    user = get_current_user(request)
+    user, roles = signed_in_user(request, session)
     if not user:
         return JSONResponse({"error": "Non authentifié."}, status_code=401)
-
-    roles_query = session.exec(
-        select(func.group_concat(Role.role))
-        .join(User, Role.user_id == User.user_id, isouter=True)
-        .where(User.mail == user["email"].casefold())
-    ).first()
-    roles = roles_query.split(",") if roles_query else ["student"]
 
     if "admin" not in roles:
         return JSONResponse({"error": "Accès refusé."}, status_code=403)
@@ -164,16 +143,9 @@ def update_template(
 @api_router.delete("/templates/{template_id}")
 def delete_template(request: Request, template_id: int, session: SessionDep):
     """Supprime un template et sa hiérarchie, sauf s'il sert à des sondages (409)."""
-    user = get_current_user(request)
+    user, roles = signed_in_user(request, session)
     if not user:
         return JSONResponse({"error": "Non authentifié."}, status_code=401)
-
-    roles_query = session.exec(
-        select(func.group_concat(Role.role))
-        .join(User, Role.user_id == User.user_id, isouter=True)
-        .where(User.mail == user["email"].casefold())
-    ).first()
-    roles = roles_query.split(",") if roles_query else ["student"]
 
     if "admin" not in roles:
         return JSONResponse({"error": "Accès refusé."}, status_code=403)
@@ -220,16 +192,9 @@ def toggle_template_active(request: Request, template_id: int, session: SessionD
     Activer un template le verrouille (plus modifiable) ; le désactiver le
     rend de nouveau éditable.
     """
-    user = get_current_user(request)
+    user, roles = signed_in_user(request, session)
     if not user:
         return JSONResponse({"error": "Non authentifié."}, status_code=401)
-
-    roles_query = session.exec(
-        select(func.group_concat(Role.role))
-        .join(User, Role.user_id == User.user_id, isouter=True)
-        .where(User.mail == user["email"].casefold())
-    ).first()
-    roles = roles_query.split(",") if roles_query else ["student"]
 
     if "admin" not in roles:
         return JSONResponse({"error": "Accès refusé."}, status_code=403)
@@ -257,16 +222,9 @@ def duplicate_template(request: Request, template_id: int, session: SessionDep):
     utilise session.flush() après chaque insertion pour récupérer les IDs
     générés et les rattacher aux enfants.
     """
-    user = get_current_user(request)
+    user, roles = signed_in_user(request, session)
     if not user:
         return JSONResponse({"error": "Non authentifié."}, status_code=401)
-
-    roles_query = session.exec(
-        select(func.group_concat(Role.role))
-        .join(User, Role.user_id == User.user_id, isouter=True)
-        .where(User.mail == user["email"].casefold())
-    ).first()
-    roles = roles_query.split(",") if roles_query else ["student"]
 
     if "admin" not in roles:
         return JSONResponse({"error": "Accès refusé."}, status_code=403)

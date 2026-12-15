@@ -4,10 +4,10 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from requests.exceptions import RequestException
 from sqlmodel import func, select
-from oceens.core.auth import get_current_user
 from oceens.core.database import SessionDep
-from oceens.models import LLMProvider, Prompt, Role, User
+from oceens.models import LLMProvider, Prompt
 from oceens.core.dependencies import logger, templates
+from oceens.core.security import signed_in_user
 from oceens.llm import (
     ERROR_AUTH,
     ERROR_QUOTA,
@@ -32,26 +32,18 @@ def backend_providers(request: Request, session: SessionDep):
     - Boutons Ã‰diter/Supprimer (supprimer bloquÃ© si prompts utilisent ce fournisseur)
     """
     # 1. VÃ©rifier que l'utilisateur est connectÃ©
-    user = get_current_user(request)
+    user, roles = signed_in_user(request, session)
     if not user:
         return RedirectResponse(url="/")
 
-    # 2. RÃ©cupÃ©rer les rÃ´les de l'utilisateur depuis la base
-    roles_query = session.exec(
-        select(func.group_concat(Role.role))
-        .join(User, Role.user_id == User.user_id, isouter=True)
-        .where(User.mail == user["email"].casefold())
-    ).first()
-    roles = roles_query.split(",") if roles_query else ["student"]
-
-    # 3. VÃ©rifier que c'est un admin - sinon le rediriger
+    # 2. VÃ©rifier que c'est un admin - sinon le rediriger
     if "admin" not in roles:
         return RedirectResponse(url="/")
 
-    # 4. Charger tous les fournisseurs depuis la base, triÃ©s par ID
+    # 3. Charger tous les fournisseurs depuis la base, triÃ©s par ID
     providers = session.exec(select(LLMProvider).order_by(LLMProvider.provider_id)).all()
 
-    # 5. Pour chaque fournisseur, enrichir les donnÃ©es avec info utiles
+    # 4. Pour chaque fournisseur, enrichir les donnÃ©es avec info utiles
     provider_data = []
     for provider in providers:
         key_present = has_api_key(provider)
@@ -71,7 +63,7 @@ def backend_providers(request: Request, session: SessionDep):
             "prompt_count": prompt_count,  # Nombre: combien de prompts l'utilisent
         })
 
-    # 6. Renvoyer le template HTML avec les donnÃ©es
+    # 5. Renvoyer le template HTML avec les donnÃ©es
     return templates.TemplateResponse(request, "backend/llm/providers.html", {
         "request": request,
         "providers": provider_data,
@@ -81,16 +73,9 @@ def backend_providers(request: Request, session: SessionDep):
 @backend_router.get("/providers/new", response_class=HTMLResponse)
 def backend_provider_new(request: Request, session: SessionDep):
     """Formulaire de crÃ©ation d'un nouveau fournisseur."""
-    user = get_current_user(request)
+    user, roles = signed_in_user(request, session)
     if not user:
         return RedirectResponse(url="/")
-
-    roles_query = session.exec(
-        select(func.group_concat(Role.role))
-        .join(User, Role.user_id == User.user_id, isouter=True)
-        .where(User.mail == user["email"].casefold())
-    ).first()
-    roles = roles_query.split(",") if roles_query else ["student"]
 
     if "admin" not in roles:
         return RedirectResponse(url="/")
@@ -128,17 +113,9 @@ def create_provider(
     5. Rediriger vers la liste avec message de succÃ¨s
     """
     # 1. AUTHENTIFICATION
-    user = get_current_user(request)
+    user, roles = signed_in_user(request, session)
     if not user:
         return RedirectResponse(url="/")
-
-    # RÃ©cupÃ©rer les rÃ´les
-    roles_query = session.exec(
-        select(func.group_concat(Role.role))
-        .join(User, Role.user_id == User.user_id, isouter=True)
-        .where(User.mail == user["email"].casefold())
-    ).first()
-    roles = roles_query.split(",") if roles_query else ["student"]
 
     # VÃ©rifier admin - sinon refuser avec 403 (Forbidden)
     if "admin" not in roles:
@@ -195,16 +172,9 @@ def backend_provider_edit(request: Request, provider_id: int, session: SessionDe
     fournisseur Ã  modifier (le template bascule alors en mode Ã©dition).
     """
     # 1. AUTHENTIFICATION + contrÃ´le admin
-    user = get_current_user(request)
+    user, roles = signed_in_user(request, session)
     if not user:
         return RedirectResponse(url="/")
-
-    roles_query = session.exec(
-        select(func.group_concat(Role.role))
-        .join(User, Role.user_id == User.user_id, isouter=True)
-        .where(User.mail == user["email"].casefold())
-    ).first()
-    roles = roles_query.split(",") if roles_query else ["student"]
 
     if "admin" not in roles:
         return RedirectResponse(url="/")
@@ -246,16 +216,9 @@ def update_provider(
     6. Rediriger vers la liste avec message de succÃ¨s
     """
     # 1. AUTHENTIFICATION
-    user = get_current_user(request)
+    user, roles = signed_in_user(request, session)
     if not user:
         return RedirectResponse(url="/")
-
-    roles_query = session.exec(
-        select(func.group_concat(Role.role))
-        .join(User, Role.user_id == User.user_id, isouter=True)
-        .where(User.mail == user["email"].casefold())
-    ).first()
-    roles = roles_query.split(",") if roles_query else ["student"]
 
     # VÃ©rifier admin - sinon refuser avec 403 (Forbidden)
     if "admin" not in roles:
@@ -314,16 +277,9 @@ def delete_provider(request: Request, provider_id: int, session: SessionDep):
     fournisseur, pour ne pas casser la configuration de ces prompts.
     """
     # 1. AUTHENTIFICATION + contrÃ´le admin
-    user = get_current_user(request)
+    user, roles = signed_in_user(request, session)
     if not user:
         return RedirectResponse(url="/")
-
-    roles_query = session.exec(
-        select(func.group_concat(Role.role))
-        .join(User, Role.user_id == User.user_id, isouter=True)
-        .where(User.mail == user["email"].casefold())
-    ).first()
-    roles = roles_query.split(",") if roles_query else ["student"]
 
     if "admin" not in roles:
         return RedirectResponse(url="/", status_code=403)
@@ -369,16 +325,9 @@ def test_provider(request: Request, provider_id: int, session: SessionDep):
     a besoin, et elle ne rÃ©vÃ¨le aucun secret.
     """
     # 1. AUTHENTIFICATION + contrÃ´le admin
-    user = get_current_user(request)
+    user, roles = signed_in_user(request, session)
     if not user:
         return JSONResponse({"ok": False, "error": "Non authentifiÃ©."}, status_code=401)
-
-    roles_query = session.exec(
-        select(func.group_concat(Role.role))
-        .join(User, Role.user_id == User.user_id, isouter=True)
-        .where(User.mail == user["email"].casefold())
-    ).first()
-    roles = roles_query.split(",") if roles_query else ["student"]
 
     if "admin" not in roles:
         return JSONResponse({"ok": False, "error": "AccÃ¨s refusÃ©."}, status_code=403)

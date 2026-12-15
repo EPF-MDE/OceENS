@@ -3,19 +3,19 @@
 from typing import Optional
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
-from sqlmodel import delete, func, select
-from oceens.core.auth import get_current_user
+from sqlmodel import delete, select
 from oceens.core.database import SessionDep
-from oceens.models import LLMProvider, Prompt, Role, Summary, Survey, User
+from oceens.models import LLMProvider, Prompt, Summary, Survey
 from oceens.core.dependencies import templates
+from oceens.core.security import signed_in_user
 
 # Deux routeurs : /api pour les mutations (form/fetch), /backend pour les pages
 api_router = APIRouter(tags=["API"], prefix="/api")
 backend_router = APIRouter(tags=["Backend"], prefix="/backend")
 
 # NB : chaque route ci-dessous répète le même contrôle d'accès admin :
-#   1. get_current_user → connecté ?
-#   2. group_concat des rôles → l'utilisateur est-il "admin" ?
+#   1. signed_in_user → connecté, et avec quels rôles ?
+#   2. l'utilisateur est-il "admin" ?
 #   3. sinon redirection vers l'accueil.
 
 
@@ -23,17 +23,9 @@ backend_router = APIRouter(tags=["Backend"], prefix="/backend")
 @backend_router.get("/prompts", response_class=HTMLResponse)
 def backend_prompts(request: Request, session: SessionDep):
     """Page listant tous les prompts + les sondages qui les utilisent."""
-    user = get_current_user(request)
+    user, roles = signed_in_user(request, session)
     if not user:
         return RedirectResponse(url="/")
-
-    # Récupérer les rôles concaténés (voir note plus haut)
-    roles_query = session.exec(
-        select(func.group_concat(Role.role))
-        .join(User, Role.user_id == User.user_id, isouter=True)
-        .where(User.mail == user["email"].casefold())
-    ).first()
-    roles = roles_query.split(",") if roles_query else ["student"]
 
     if "admin" not in roles:
         return RedirectResponse(url="/")
@@ -76,16 +68,9 @@ def backend_prompts(request: Request, session: SessionDep):
 @backend_router.get("/prompts/new", response_class=HTMLResponse)
 def backend_prompt_new(request: Request, session: SessionDep):
     """Affiche le formulaire de création d'un prompt (prompt=None)."""
-    user = get_current_user(request)
+    user, roles = signed_in_user(request, session)
     if not user:
         return RedirectResponse(url="/")
-
-    roles_query = session.exec(
-        select(func.group_concat(Role.role))
-        .join(User, Role.user_id == User.user_id, isouter=True)
-        .where(User.mail == user["email"].casefold())
-    ).first()
-    roles = roles_query.split(",") if roles_query else ["student"]
 
     if "admin" not in roles:
         return RedirectResponse(url="/")
@@ -111,16 +96,9 @@ def backend_prompt_edit(request: Request, prompt_id: int, session: SessionDep):
     Un prompt référencé par des synthèses existantes est verrouillé : le
     modifier changerait le sens des synthèses déjà générées.
     """
-    user = get_current_user(request)
+    user, roles = signed_in_user(request, session)
     if not user:
         return RedirectResponse(url="/")
-
-    roles_query = session.exec(
-        select(func.group_concat(Role.role))
-        .join(User, Role.user_id == User.user_id, isouter=True)
-        .where(User.mail == user["email"].casefold())
-    ).first()
-    roles = roles_query.split(",") if roles_query else ["student"]
 
     if "admin" not in roles:
         return RedirectResponse(url="/")
@@ -180,16 +158,9 @@ def create_prompt(
     provider_id: Optional[str] = Form(None),
 ):
     """Crée un prompt depuis le formulaire, puis redirige vers la liste."""
-    user = get_current_user(request)
+    user, roles = signed_in_user(request, session)
     if not user:
         return RedirectResponse(url="/", status_code=303)
-
-    roles_query = session.exec(
-        select(func.group_concat(Role.role))
-        .join(User, Role.user_id == User.user_id, isouter=True)
-        .where(User.mail == user["email"].casefold())
-    ).first()
-    roles = roles_query.split(",") if roles_query else ["student"]
 
     if "admin" not in roles:
         return RedirectResponse(url="/", status_code=303)
@@ -224,16 +195,9 @@ def update_prompt(
     provider_id: Optional[str] = Form(None),
 ):
     """Met à jour un prompt, sauf s'il est déjà référencé par une synthèse (409)."""
-    user = get_current_user(request)
+    user, roles = signed_in_user(request, session)
     if not user:
         return RedirectResponse(url="/", status_code=303)
-
-    roles_query = session.exec(
-        select(func.group_concat(Role.role))
-        .join(User, Role.user_id == User.user_id, isouter=True)
-        .where(User.mail == user["email"].casefold())
-    ).first()
-    roles = roles_query.split(",") if roles_query else ["student"]
 
     if "admin" not in roles:
         return RedirectResponse(url="/", status_code=303)
@@ -276,16 +240,9 @@ def update_prompt(
 @api_router.delete("/prompts/{prompt_id}")
 def delete_prompt(request: Request, prompt_id: int, session: SessionDep):
     """Supprime un prompt, sauf s'il est référencé par une synthèse (409)."""
-    user = get_current_user(request)
+    user, roles = signed_in_user(request, session)
     if not user:
         return JSONResponse({"error": "Non authentifié."}, status_code=401)
-
-    roles_query = session.exec(
-        select(func.group_concat(Role.role))
-        .join(User, Role.user_id == User.user_id, isouter=True)
-        .where(User.mail == user["email"].casefold())
-    ).first()
-    roles = roles_query.split(",") if roles_query else ["student"]
 
     if "admin" not in roles:
         return JSONResponse({"error": "Accès refusé."}, status_code=403)

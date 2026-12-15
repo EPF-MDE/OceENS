@@ -43,6 +43,26 @@ def check_role(roles: list[str], allowed_roles: list[str]):
     return False
 
 
+def signed_in_user(
+    request: Request, session: Session
+) -> tuple[dict | None, list[str]]:
+    """Renvoie l'utilisateur connecté et ses rôles, `(None, [])` sans connexion.
+
+    Les rôles gardent leur périmètre (ex: ["admin", "program_manager:INFO"]).
+    Un utilisateur sans rôle enregistré est un étudiant : `["student"]`.
+    """
+    user = get_current_user(request)
+    if not user:
+        return None, []
+
+    roles_query = session.exec(
+        select(func.group_concat(Role.role))
+        .join(User, Role.user_id == User.user_id, isouter=True)
+        .where(User.mail == user["email"].casefold())
+    ).first()
+    return user, roles_query.split(",") if roles_query else ["student"]
+
+
 def require_roles(
     request: Request, session: SessionDep, allowed_roles: list[str]
     ) -> tuple[dict | None, list[str]]:
@@ -50,7 +70,7 @@ def require_roles(
     Vérifie que l'utilisateur connecté possède un rôle autorisé.
 
     Logique :
-    1. Récupère l'utilisateur via get_current_user()
+    1. Récupère l'utilisateur et ses rôles via signed_in_user()
     2. Si pas connecté → retourne (None, [])
     3. Vérifie si le rôle de l'utilisateur correspond à un des rôles autorisés
        - "admin" → match exact avec "admin"
@@ -72,24 +92,10 @@ def require_roles(
         if user is None:
             return RedirectResponse(url="/")
     """
-    # 1. L'utilisateur est-il connecté ?
-    user = get_current_user(request)
+    user, roles = signed_in_user(request, session)
     if not user:
         return None,[]
 
-    # 2. Récupérer tous les rôles de l'utilisateur, concaténés en une chaîne
-    #    group_concat renvoie ex: "admin,program_manager:INFO". Défaut: student.
-    roles_query = session.exec(
-        select(func.group_concat(Role.role))
-        .join(User, Role.user_id == User.user_id, isouter=True)
-        .where(User.mail == user["email"].casefold())
-    ).first()
-    if roles_query:
-        roles = roles_query.split(",")
-    else:
-        roles = ["student"]
-
-    # 3. Un des rôles est-il autorisé ? Si oui, renvoyer (user, roles)
     if check_role(roles, allowed_roles):
         return user,roles
 
