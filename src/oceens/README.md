@@ -33,13 +33,13 @@ src/oceens/
 ```
 
 A package under `src/oceens/` is `accounts`, `core`, `dashboards`, `llm`, `models`, `routers`,
-`services`, `seed_data` or `llm_utils` — an immediate subdirectory with an `__init__.py`.
+`services`, `surveys`, `seed_data` or `llm_utils` — an immediate subdirectory with an `__init__.py`.
 `static/` and `templates/` hold no Python, so they are not packages. The modules
 sitting beside them (`main.py`, `sondage_loader.py`...) are outside every
 package: they may use any of them, and are bound by each one's interface like
 anyone else.
 
-No package here has an `_internal/` folder yet. `accounts`, `dashboards` and `llm` are the ones
+No package here has an `_internal/` folder yet. `accounts`, `dashboards`, `llm` and `surveys` are the ones
 whose modules are all private, behind their `__init__.py`; `routers/llm/_access.py` is
 private too, and `routers` is free to use it because it is its own.
 

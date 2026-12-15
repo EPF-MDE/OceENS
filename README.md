@@ -643,8 +643,11 @@ OceENS/
     ├── dashboards/                # Data shown by the dashboards
     │   └── __init__.py            #     Its whole interface; the queries are in private modules
     │
+    ├── surveys/                   # Survey creation form, creation, status and deletion
+    │   └── __init__.py            #     Its whole interface; the rules are in private modules
+    │
     ├── services/                  # Business logic
-    │   ├── helpers.py             #     Navigation, form prefill, survey deletion, sorting
+    │   ├── helpers.py             #     Navigation, sorting
     │   ├── visualisation_data.py  #     Aggregations and visualisation context
     │   ├── llm_costs.py           #     Summary cost (measured tokens × price list)
     │   ├── export_pdf.py          #     PDF export of the results (Playwright)
@@ -734,8 +737,8 @@ default(true) %}` guard leaves the other dashboards unchanged.
 ### Orphan student cleanup
 
 When a survey is deleted, students no longer attached to **any other** survey are deleted
-too, to avoid accumulating unused accounts (`oceens.services.helpers`,
-`_delete_orphan_students`). A safeguard protects users holding a privileged role (`admin`,
+too, to avoid accumulating unused accounts (`delete_survey` in
+`oceens.surveys`). A safeguard protects users holding a privileged role (`admin`,
 `program_manager`, `facilitator`, `campus_manager`): a teacher or a manager who answered a
 survey is never erased.
 

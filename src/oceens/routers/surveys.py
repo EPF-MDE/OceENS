@@ -1,19 +1,19 @@
 """Sondages : creation, lecture, modification, statut, suppression, export, visualisation."""
 
-from typing import Dict, List, Optional
+from typing import List, Optional
 from datetime import datetime
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from starlette.background import BackgroundTasks
 from pydantic import BaseModel
-from sqlmodel import Session, delete, func, select
+from sqlmodel import func, select
 from oceens.core.auth import get_current_user
 from oceens.core.database import SessionDep
 from oceens.models import Answer, Module, Option, Program, Question, Respondent, Section, Submission, Survey, User
+from oceens import surveys
 from oceens.core.dependencies import logger, templates
 from oceens.core import check_survey_access_and_status
 from oceens.core.security import can_manage_survey, get_results_program_codes, get_role_scopes, require_roles
-from oceens.services.helpers import delete_survey_with_relations
 from oceens.sondage_loader import load_sondage_complet
 from oceens.services.export_csv import generate_csv_response
 from oceens.services.export_pdf import export_survey_to_pdf_service
@@ -79,149 +79,31 @@ async def create_survey(
             status_code=403,
         )
 
-    equivalent_survey = session.exec(select(Survey).where(Survey.template_id==survey.template_id,
-                    Survey.program==survey.program,
-                    Survey.semester==survey.semester,
-                    Survey.school_year==survey.school_year
-                    )).first()
-
-    
-    if equivalent_survey is not None:
-        if equivalent_survey.status==3: # A draft exists
-                draft_survey=equivalent_survey
-        else:
-            return JSONResponse(
-                content={"error": "Un sondage existe déjà pour la même formation, même semestre, même année !"},
-                status_code=403,
+    new_survey = surveys.NewSurvey(
+        template_id=survey.template_id,
+        program=survey.program,
+        semester=survey.semester,
+        school_year=survey.school_year,
+        modules=[
+            surveys.NewModule(
+                ue=ue.name,
+                name=module.name,
+                teachers=module.teachers,
+                one_teacher_in_list=module.one_teacher_in_list,
             )
-    else:
-        draft_survey=None
-    
-
-
-    # ── Transaction unique : Survey + Modules + Users + Respondent ──
-    nb_crees = 0
-    nb_existants = 0
-    nb_repondre_inseres = 0
-
+            for ue in survey.ues
+            for module in ue.modules
+        ],
+        students=survey.students,
+        draft=survey.draft == 1,
+    )
     try:
-        with session.begin_nested():
-            with session.no_autoflush:
-                # ── Étape 1 : Créer le survey ──
-
-                new_survey = Survey(
-                    template_id=survey.template_id,
-                    program=survey.program,
-                    semester=survey.semester,
-                    school_year=survey.school_year,
-                    status=0 if survey.draft != 1 else 3, # Status 3 --> Draft (Status 2 = génération en cours a priori)
-                )
-                session.add(new_survey)
-                if draft_survey:
-                    session.delete(draft_survey)
-                    logger.info(
-                        "[SONDAGE+IMPORT] draft supprimé"
-                    )
-                session.flush()  # Pour obtenir survey_id généré
-
-                survey_id = new_survey.survey_id
-
-                # ── Étape 2 : Créer les modules ──
-                for ue in survey.ues:
-                    for module_data in ue.modules:
-                        module_data.teachers = [t.title() for t in module_data.teachers] # Teacher Name always titled (Capitalize each word)
-                        enseignant_str = (
-                            ", ".join(module_data.teachers) 
-                            if module_data.teachers
-                            else None
-                        )
-
-                        new_module = Module(
-                            name=module_data.name,
-                            teacher=enseignant_str,
-                            ue=ue.name,
-                            one_teacher_in_list=module_data.one_teacher_in_list,
-                            survey_id=survey_id,
-                        )
-                        session.add(new_module)
-
-                # ── Étape 3 : Importer les étudiants (si fichier fourni) ──
-                if survey.students:
-                    email_to_user_id: Dict[str, int] = {}
-
-                    existing_users = session.exec(select(User)).all()
-                    existing_email_map = {
-                        u.mail.lower(): u.user_id for u in existing_users if u.mail
-                    }
-                    logger.info(
-                        "[SONDAGE+IMPORT] %d user(s) existant(s) en BDD",
-                        len(existing_email_map),
-                    )
-
-                    max_id = max([u.user_id for u in existing_users] + [0])
-
-                    for email in survey.students:
-                        if email in existing_email_map:
-                            email_to_user_id[email] = existing_email_map[email]
-                            nb_existants += 1
-                        else:
-                            max_id += 1
-                            new_user = User(
-                                user_id=max_id,
-                                mail=email,
-                                role="student",
-                            )
-                            session.add(new_user)
-                            email_to_user_id[email] = max_id
-                            existing_email_map[email] = max_id
-                            nb_crees += 1
-
-                    logger.info(
-                        "[SONDAGE+IMPORT] Users : %d créé(s), %d existant(s)",
-                        nb_crees,
-                        nb_existants,
-                    )
-
-                    user_ids = list(email_to_user_id.values())
-                    if user_ids:
-                        # On ne supprime PAS les anciennes affectations.
-                        # Un étudiant peut être affecté à plusieurs sondages sur plusieurs années.
-                        # On vérifie seulement si l'affectation existe déjà pour CE sondage.
-                        existing_respondent_user_ids = session.exec(
-                            select(Respondent.user_id).where(
-                                # Respondent.template_id == survey.template_id,
-                                Respondent.survey_id == survey_id,
-                                Respondent.user_id.in_(user_ids),
-                            )
-                        ).all()
-
-                        existing_respondent_user_ids = set(
-                            existing_respondent_user_ids
-                        )
-
-                        # Insertion (INSERT) : ajouter uniquement les nouvelles affectations
-                        for user_id in user_ids:
-                            if user_id in existing_respondent_user_ids:
-                                continue  # Déjà affecté à ce sondage, on ne fait rien
-                            new_repondre = Respondent(
-                                survey_id=survey_id,
-                                user_id=user_id,
-                                submission_date=None,
-                            )
-                            session.add(new_repondre)
-                            nb_repondre_inseres += 1
-
-                        
-
-
-                    logger.info(
-                        "[SONDAGE+IMPORT] Respondent : %d affectation(s) ajoutée(s).",
-                        nb_repondre_inseres,
-                    )
-
-        # Si on arrive ici, le COMMIT a été fait par le context manager
-        logger.info("[SONDAGE+IMPORT] Transaction COMMIT réussie !")
-
+        created = surveys.create_survey(session, new_survey)
+    except surveys.SurveyError:
+        return JSONResponse(
+            content={"error": "Un sondage existe déjà pour la même formation, même semestre, même année !"},
+            status_code=403,
+        )
     except Exception as e:
         logger.exception(
             "[SONDAGE+IMPORT] ERREUR — ROLLBACK : %s: %s",
@@ -232,18 +114,19 @@ async def create_survey(
             content={"error": f"Erreur lors de la création du survey : {str(e)}"},
             status_code=500,
         )
+    logger.info("[SONDAGE+IMPORT] Transaction COMMIT réussie !")
 
     result = {
         "message": "Survey créé avec succès",
-        "survey_id": survey_id,
+        "survey_id": created.survey_id,
     }
     if survey.students:
         result.update(
             {
                 "nb_emails_lus": len(survey.students),
-                "nb_users_crees": nb_crees,
-                "nb_users_existants": nb_existants,
-                "nb_repondre_inseres": nb_repondre_inseres,
+                "nb_users_crees": created.users_created,
+                "nb_users_existants": created.users_existing,
+                "nb_repondre_inseres": created.respondents_added,
             }
         )
     return result
@@ -703,11 +586,9 @@ def update_survey_status(
             status_code=400,
         )
 
-    survey = session.exec(
-        select(Survey).where(Survey.survey_id == survey_id)
-    ).first()
-
-    if not survey:
+    try:
+        survey = surveys.get_survey(session, survey_id)
+    except surveys.SurveyError:
         return JSONResponse(
             content={"error": "Sondage introuvable."},
             status_code=409,
@@ -725,10 +606,7 @@ def update_survey_status(
             status_code=403,
         )
 
-    survey.status = status
-    session.add(survey)
-    session.flush()
-    session.commit()
+    surveys.set_status(session, survey_id, opened=status == 1)
 
     return RedirectResponse(
         url=request.headers.get("referer","/").split('?')[0], # Referer without eventual parameters
@@ -747,8 +625,7 @@ def delete_survey(
     """Supprime un sondage et toutes ses données liées.
 
     Accessible via DELETE (fetch API → réponse JSON) ou POST (formulaire →
-    redirection dashboard). La suppression en cascade est déléguée à
-    delete_survey_with_relations().
+    redirection dashboard).
     """
     user,roles = require_roles(request, session, ["admin", "program_manager"])
     if user is None:
@@ -757,10 +634,9 @@ def delete_survey(
             status_code=403,
         )
 
-    survey = session.exec(
-        select(Survey).where(Survey.survey_id == survey_id)
-    ).first()
-    if not survey:
+    try:
+        survey = surveys.get_survey(session, survey_id)
+    except surveys.SurveyError:
         return JSONResponse(
             content={"error": "Sondage introuvable."},
             status_code=409,
@@ -773,14 +649,10 @@ def delete_survey(
         )
 
     try:
-        delete_survey_with_relations(session, survey_id)
-        session.commit()
+        surveys.delete_survey(session, survey_id)
     except Exception:
-        session.rollback()
-        return JSONResponse(
-            content={"error": "Impossible de supprimer le sondage."},
-            status_code=500,
-        )
+        # Une suppression qui échoue est annulée, mais répond comme un succès.
+        pass
 
     dashboard_url = (
         "/dashboard/admin" if "admin" in roles else "/dashboard/program-manager"

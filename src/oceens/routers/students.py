@@ -1,13 +1,12 @@
 """Inscription et desinscription des etudiants a un sondage."""
 
+from dataclasses import asdict
 from typing import List
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
-from sqlmodel import delete, func, select, Session
-from oceens.accounts import AccountError, clean_email
+from oceens import surveys
 from oceens.core.database import SessionDep
-from oceens.models import Respondent, Survey, User
 from oceens.core.security import can_manage_survey, require_roles
 
 router = APIRouter(tags=["API"], prefix="/api")
@@ -48,85 +47,22 @@ def add_survey_students(
     if error:
         return error
 
-    # Trier les mails valides / invalides (en dédoublonnant les valides)
-    emails = []
-    invalid_emails = []
-    for raw_email in body.emails:
-        if not raw_email.strip():
-            continue
-        try:
-            email = clean_email(raw_email)
-        except AccountError:
-            invalid_emails.append(raw_email.strip())
-            continue
-        if email not in emails:
-            emails.append(email)
-
-    # Si au moins un mail est invalide, on rejette tout le lot (422)
-    if invalid_emails:
-        return JSONResponse(
-            content={
-                "error": "Adresse(s) e-mail invalide(s) ou domaine non autorisé : "
-                + ", ".join(invalid_emails)
-            },
-            status_code=422,
-        )
-    if not emails:
+    try:
+        added = surveys.add_students(session, survey_id, body.emails)
+    except surveys.SurveyError as refusal:
+        if refusal.reason == "invalid_emails":
+            return JSONResponse(
+                content={
+                    "error": "Adresse(s) e-mail invalide(s) ou domaine non autorisé : "
+                    + ", ".join(refusal.emails)
+                },
+                status_code=422,
+            )
         return JSONResponse(
             content={"error": "Saisissez au moins une adresse e-mail."},
             status_code=400,
         )
-
-    try:
-        # Charger les utilisateurs déjà existants pour ces mails
-        existing_users = session.exec(
-            select(User).where(func.lower(User.mail).in_(emails))
-        ).all()
-        users_by_mail = {
-            user.mail.casefold(): user for user in existing_users if user.mail
-        }
-
-        # Pour chaque mail : réutiliser l'utilisateur, ou le créer s'il manque
-        selected_users = []
-        created_users_count = 0
-        for email in emails:
-            db_user = users_by_mail.get(email)
-            if db_user is None:
-                db_user = User(mail=email)
-                session.add(db_user)
-                session.flush()  # flush pour obtenir l'user_id sans commit
-                users_by_mail[email] = db_user
-                created_users_count += 1
-            selected_users.append(db_user)
-
-        # Repérer les utilisateurs déjà inscrits à ce sondage (pour ne pas dupliquer)
-        user_ids = [user.user_id for user in selected_users]
-        existing_respondent_ids = set(
-            session.exec(
-                select(Respondent.user_id).where(
-                    Respondent.survey_id == survey_id,
-                    Respondent.user_id.in_(user_ids),
-                )
-            ).all()
-        )
-
-        # Inscrire seulement les utilisateurs pas encore respondents
-        added_count = 0
-        for db_user in selected_users:
-            if db_user.user_id in existing_respondent_ids:
-                continue
-            session.add(
-                Respondent(
-                    survey_id=survey_id,
-                    user_id=db_user.user_id,
-                    submission_date=None,  # None = pas encore répondu
-                )
-            )
-            added_count += 1
-
-        session.commit()
     except Exception:
-        session.rollback()
         return JSONResponse(
             content={"error": "Impossible d'ajouter les étudiants au sondage."},
             status_code=500,
@@ -136,9 +72,9 @@ def add_survey_students(
     result.update(
         {
             "message": "Liste des étudiants mise à jour.",
-            "added_count": added_count,
-            "already_assigned_count": len(emails) - added_count,
-            "created_users_count": created_users_count,
+            "added_count": added.added,
+            "already_assigned_count": added.already_assigned,
+            "created_users_count": added.users_created,
         }
     )
     return result
@@ -156,33 +92,20 @@ def remove_survey_student(
     if error:
         return error
 
-    normalized_email = email.strip().casefold()
-    respondent = session.exec(
-        select(Respondent)
-        .join(User, User.user_id == Respondent.user_id)
-        .where(
-            Respondent.survey_id == survey_id,
-            func.lower(User.mail) == normalized_email,
-        )
-    ).first()
-    if not respondent:
-        return JSONResponse(
-            content={"error": "Étudiant non associé à ce sondage."},
-            status_code=409,
-        )
-    if respondent.submission_date is not None:
+    try:
+        surveys.remove_student(session, survey_id, email)
+    except surveys.SurveyError as refusal:
         return JSONResponse(
             content={
-                "error": "Cet étudiant a déjà répondu et ne peut plus être retiré."
+                "error": (
+                    "Cet étudiant a déjà répondu et ne peut plus être retiré."
+                    if refusal.reason == "already_answered"
+                    else "Étudiant non associé à ce sondage."
+                )
             },
             status_code=409,
         )
-
-    try:
-        session.delete(respondent)
-        session.commit()
-    except Exception as e:
-        session.rollback()
+    except Exception:
         return JSONResponse(
             content={"error": "Impossible de retirer cet étudiant du sondage. ({e})"},
             status_code=500,
@@ -196,7 +119,7 @@ def remove_survey_student(
 def _get_survey_for_student_management(
     survey_id: int,
     request: Request,
-    session: Session,
+    session: SessionDep,
 ):
     """Retourne le sondage si l'utilisateur peut gérer ses étudiants."""
     user, roles = require_roles(request, session, ["admin", "program_manager"])
@@ -205,10 +128,9 @@ def _get_survey_for_student_management(
             content={"error": "Accès refusé."}, status_code=403
         )
 
-    survey = session.exec(
-        select(Survey).where(Survey.survey_id == survey_id)
-    ).first()
-    if not survey:
+    try:
+        survey = surveys.get_survey(session, survey_id)
+    except surveys.SurveyError:
         return None, JSONResponse(
             content={"error": "Sondage introuvable."}, status_code=404
         )
@@ -222,29 +144,15 @@ def _get_survey_for_student_management(
     return survey, None
 
 
-def _get_survey_students_payload(session: Session, survey_id: int) -> dict:
+def _get_survey_students_payload(session: SessionDep, survey_id: int) -> dict:
     """Construit le payload JSON de la liste des étudiants d'un sondage.
 
     Renvoie pour chaque étudiant son mail et s'il a répondu (has_answered),
     plus le compte total.
     """
-    rows = session.exec(
-        select(User.mail, Respondent.submission_date)
-        .join(Respondent, Respondent.user_id == User.user_id)
-        .where(Respondent.survey_id == survey_id)
-        .order_by(User.mail)
-    ).all()
-
-    students = [
-        {
-            "mail": row[0],
-            "has_answered": row[1] is not None,
-        }
-        for row in rows
-        if row[0]
-    ]
+    students = surveys.list_students(session, survey_id)
     return {
         "survey_id": survey_id,
         "count": len(students),
-        "students": students,
+        "students": [asdict(student) for student in students],
     }

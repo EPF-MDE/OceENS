@@ -1,12 +1,9 @@
-"""Helpers metier partages : navigation, préremplissage, suppression, tri."""
+"""Helpers metier partages : navigation, tri."""
 
 import re
 import unicodedata
 
 from typing import Dict, Optional
-from fastapi.responses import JSONResponse
-from sqlmodel import Session, delete, select
-from oceens.models import Answer, Module, Respondent, Role, Submission, Summary, Survey, User
 
 
 DASHBOARD_NAVIGATION = (
@@ -69,127 +66,6 @@ def get_dashboard_navigation(
         if dashboard["role"] in available_roles
         and dashboard["slug"] != current_dashboard
     ]
-
-
-def build_survey_prefill(survey: Survey, modules: list[Module]) -> dict:
-    """Construit les données éditables du formulaire depuis un sondage existant."""
-    ues_by_name: Dict[str, dict] = {}
-    next_module_id = 1
-
-    for module in modules:
-        ue_name = module.ue or "Sans UE"
-        if ue_name not in ues_by_name:
-            ues_by_name[ue_name] = {
-                "id": len(ues_by_name) + 1,
-                "name": ue_name,
-                "_open": True,
-                "modules": [],
-            }
-
-        teachers = [
-            teacher.strip()
-            for teacher in (module.teacher or "").split(",")
-            if teacher.strip()
-        ]
-        ues_by_name[ue_name]["modules"].append(
-            {
-                "id": next_module_id,
-                "name": module.name or "Module",
-                "one_teacher_in_list": bool(module.one_teacher_in_list),
-                "teachers": teachers,
-            }
-        )
-        next_module_id += 1
-
-    return {
-        "source_survey_id": survey.survey_id,
-        "template_id": survey.template_id,
-        "program": survey.program,
-        "semester": survey.semester,
-        "school_year": survey.school_year if (survey.status==3) else None, # School_year only if it's a draft
-        "ues": list(ues_by_name.values()),
-    }
-
-
-# Rôles à privilège : un utilisateur qui en possède un n'est jamais considéré
-# comme un simple étudiant, donc jamais supprimé par le nettoyage des orphelins.
-PRIVILEGED_ROLES = ("admin", "program_manager", "facilitator", "campus_manager")
-
-
-def _delete_orphan_students(session: Session, user_ids: set[int]) -> None:
-    """Supprime les étudiants devenus orphelins après le retrait d'un sondage.
-
-    Un utilisateur de `user_ids` est supprimé s'il remplit TOUTES ces conditions :
-    - il n'est plus respondent d'aucun autre sondage ;
-    - il n'a aucun rôle à privilège (admin, RP, animateur, direction de campus).
-
-    Ce garde-fou évite d'effacer un enseignant/gestionnaire qui aurait aussi
-    répondu à un sondage. La suppression de ses lignes `roles` (ex: "student")
-    précède celle de l'utilisateur pour respecter la clé étrangère.
-    """
-    for user_id in user_ids:
-        # Encore rattaché à un autre sondage ? → on garde
-        still_respondent = session.exec(
-            select(Respondent.user_id)
-            .where(Respondent.user_id == user_id)
-            .limit(1)
-        ).first()
-        if still_respondent:
-            continue
-
-        # Possède-t-il un rôle à privilège ? → on garde
-        roles = session.exec(
-            select(Role.role).where(Role.user_id == user_id)
-        ).all()
-        if any(role.split(":", 1)[0] in PRIVILEGED_ROLES for role in roles):
-            continue
-
-        # Étudiant orphelin : supprimer ses rôles éventuels puis l'utilisateur
-        session.exec(delete(Role).where(Role.user_id == user_id))
-        user = session.get(User, user_id)
-        if user:
-            session.delete(user)
-
-
-def delete_survey_with_relations(session: Session, survey_id: int) -> None:
-    """Supprime les données propres au sondage sans supprimer son modèle partagé.
-
-    Nettoie aussi les étudiants devenus orphelins (plus rattachés à aucun autre
-    sondage) — voir `_delete_orphan_students`.
-    """
-    submission_ids = select(Submission.submission_id).where(
-        Submission.survey_id == survey_id
-    )
-
-    # Les réponses référencent les soumissions et les modules : elles doivent
-    # donc être supprimées avant ces deux tables.
-    try:
-        # Mémoriser les étudiants conviés AVANT de les détacher du sondage,
-        # pour pouvoir ensuite repérer ceux devenus orphelins.
-        respondent_user_ids = set(
-            session.exec(
-                select(Respondent.user_id).where(Respondent.survey_id == survey_id)
-            ).all()
-        )
-
-        session.exec(delete(Answer).where(Answer.submission_id.in_(submission_ids)))
-        session.exec(delete(Respondent).where(Respondent.survey_id == survey_id))
-        session.exec(delete(Summary).where(Summary.survey_id == survey_id))
-        session.exec(delete(Module).where(Module.survey_id == survey_id))
-        session.exec(delete(Submission).where(Submission.survey_id == survey_id))
-        session.exec(delete(Survey).where(Survey.survey_id == survey_id))
-
-        # Bonus : nettoyer les étudiants qui ne sont plus rattachés à aucun sondage
-        _delete_orphan_students(session, respondent_user_ids)
-
-        session.commit()
-
-    except Exception as e:
-            session.rollback()
-            return JSONResponse(
-                content={"error": "Impossible de retirer ce sondage. ({e})"},
-                status_code=500,
-            )
 
 
 def parse_name(full_name: Optional[str], fallback_id: int) -> Dict[str, Optional[str]]:

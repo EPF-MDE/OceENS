@@ -10,7 +10,8 @@ les modules dédiés :
 - `oceens.core.dependencies` : `templates` et `logger` partagés ;
 - `oceens.accounts` : utilisateurs, rôles et règle du mail ;
 - `oceens.dashboards` : données affichées par les dashboards ;
-- `oceens.services.helpers` : navigation, préremplissage, suppression, tri ;
+- `oceens.surveys` : formulaire de création, création, statut et suppression d'un sondage ;
+- `oceens.services.helpers` : navigation, tri ;
 - `oceens.services` : agrégations, export CSV, coûts ;
 - `oceens.llm` : client des fournisseurs LLM ;
 - `oceens.production_signals` : erreurs et logs envoyés à PostHog.

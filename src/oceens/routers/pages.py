@@ -3,14 +3,13 @@
 from typing import List, Optional
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from sqlmodel import select
 from oceens.accounts import list_users
 from oceens.core.database import SessionDep
 from oceens.dashboards import SurveyBoard, SurveyFilters, student_surveys, survey_board, teacher_satisfaction
-from oceens.models import Module, Program, Survey, Template
 from oceens.core.dependencies import templates
 from oceens.core.security import VALID_ROLES, can_duplicate_survey, check_role, get_allowed_campuses, get_campus_manager_program_codes, get_results_program_codes, get_student_dashboard_redirect, get_role_scopes, parse_role_scopes, require_roles, role_to_dashboard_slug, signed_in_user
-from oceens.services.helpers import build_survey_prefill, get_dashboard_navigation, teacher_sort_key
+from oceens.services.helpers import get_dashboard_navigation
+from oceens.surveys import SurveyError, creation_form, get_survey
 
 router = APIRouter(tags=["Pages"])
 dashboard_router = APIRouter(tags=["Dashboard"], prefix="/dashboard")
@@ -61,89 +60,46 @@ def surveys_create(
     # Déterminer les formations autorisées pour un RP-RM
     allowed_programs = get_role_scopes(roles, "program_manager")
 
-    survey_prefill = None
     if duplicate_from is not None:
         # La duplication est réservée aux RP-RM, même si la page de
         # création classique reste aussi accessible aux admins.
         if not check_role(roles, ["program_manager","admin"]):
             return HTMLResponse(content="Accès refusé.", status_code=403)
 
-        source_survey = session.exec(
-            select(Survey).where(Survey.survey_id == duplicate_from)
-        ).first()
-        if source_survey is None:
+        try:
+            source_survey = get_survey(session, duplicate_from)
+        except SurveyError:
             return HTMLResponse(content="Sondage source introuvable.", status_code=409)
 
         if not can_duplicate_survey(roles, source_survey.program):
             return HTMLResponse(content="Accès refusé.", status_code=403)
-
-        source_modules = session.exec(
-            select(Module)
-            .where(Module.survey_id == source_survey.survey_id)
-            .order_by(Module.module_id)
-        ).all()
-        survey_prefill = build_survey_prefill(source_survey, source_modules)
 
     # Admin pur (sans rôle program_manager) voit tous les templates,
     # les autres (rprm seul ou rprm+admin) ne voient que les actifs
     is_pure_admin = "admin" in roles and not any(
         r.startswith("program_manager") for r in roles
     )
-    if is_pure_admin:
-        survey_templates = session.exec(select(Template).order_by(Template.template_id)).all()
-    else:
-        survey_templates = session.exec(
-            select(Template).where(Template.active == True).order_by(Template.template_id)
-        ).all()
+    # Un admin sans périmètre RP-RM voit toutes les formations
+    is_unrestricted_admin = "admin" in roles and not allowed_programs
 
-    # Extract all distinct school years
-    school_years = session.exec(select(Survey.school_year).distinct()).all()
-
-    # Extract all distinct teachers, scopés au périmètre du RPRM : un
-    # admin (sans périmètre RPRM) voit tous les profs, un RPRM ne voit
-    # que ceux déjà associés à des modules de ses formations.
-    is_unrestricted_admin = (
-        allowed_programs is None or allowed_programs == []
-    ) and "admin" in roles
-    # teacher_query = select(Module.teacher).distinct()
-    # if not is_unrestricted_admin:
-    #     teacher_query = teacher_query.join(
-    #         Survey, Survey.survey_id == Module.survey_id
-    #     ).where(Survey.program.in_(allowed_programs))
-    # associated_teachers = session.exec(teacher_query).all()
-    associated_teachers = session.exec(select(Module.teacher).distinct()).all()
-
-    teachers = set()
-    for at in associated_teachers:
-        if not at:
-            continue
-        for teacher in at.split(","):
-            teacher = teacher.strip().title()
-            if teacher:
-                teachers.add(teacher)
-
-    if is_unrestricted_admin:
-        programs_list = session.exec(select(Program)).all()
-    else:
-        programs_list = session.exec(
-            select(Program).where(Program.code.in_(allowed_programs))
-        ).all()
-
-    campus = {}
-    for program in programs_list:
-        campus[program.code] = program.campus
+    form = creation_form(
+        session,
+        None if is_unrestricted_admin else allowed_programs,
+        archived_templates=is_pure_admin,
+        duplicate_from=duplicate_from,
+    )
 
     return templates.TemplateResponse(
         request=request,
         name="dashboard/survey_create.html",
         context={
             "request": request,
-            "survey_templates": survey_templates,
-            "campus": campus,
-            "programs": programs_list,
-            "school_years": school_years,
-            "teachers_list": sorted(teachers, key=teacher_sort_key),
-            "survey_prefill": survey_prefill,
+            "survey_templates": form.templates,
+            "campus": {program.code: program.campus for program in form.programs},
+            "programs": form.programs,
+            "school_years": form.school_years,
+            "teachers_list": form.teachers,
+            "survey_prefill": form.prefill,
             "user": user,
         },
     )
