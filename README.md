@@ -69,7 +69,7 @@ Un utilisateur peut cumuler plusieurs rôles, chacun avec son propre périmètre
 ### Prérequis
 
 - Python 3.12
-- Un fichier `.env` configuré (voir section [Configuration](#configuration))
+- Un fichier `.env` : `cp .env.example .env` suffit pour démarrer sans Entra (voir section [Configuration](#configuration))
 
 ### Avec Docker Compose (recommandé)
 
@@ -155,7 +155,7 @@ docker run -p 8000:8000 --env-file .env -v oceens_db:/app/database -v ./import:/
    > d'uvicorn (et l'arrête à la fermeture). A utiliser en production avec Docker.
    > NB : `launch.sh` (sans docker) gère déjà le daemon dans sa propre session `screen`.
 
-7. Ouvrez votre navigateur à l'adresse **http://localhost:8000**.
+7. Ouvrez votre navigateur à l'adresse **http://localhost:8000**. Avec `AUTH_MODE=dev`, la connexion se fait sur `/dev/login`.
 
 ---
 
@@ -200,22 +200,10 @@ Les nouveaux diagnostics doivent utiliser le logger approprié plutôt que
 
 ## Configuration
 
-Créez un fichier `.env` à la racine du projet :
+Copiez `.env.example` en `.env` : il liste toutes les variables et dit à quoi chacune sert.
 
-```env
-# Azure Entra ID
-ENTRA_CLIENT_ID=your_app_id_here
-ENTRA_CLIENT_SECRET=your_secret_here
-ENTRA_TENANT_ID=your_tenant_id_here
-REDIRECT_URI=http://localhost:8000/auth/callback
-ALLOWED_DOMAINS=epf.fr,epfedu.fr
-
-# Session
-SECRET_KEY=your_secure_random_key_here
-
-# Synthèses LLM
-LLM_API_KEY=your_llm_api_key_here
-```
+- `AUTH_MODE=dev` (valeur livrée dans `.env.example`) : connexion de développement sur `/dev/login`, sans Entra. N'importe qui s'y connecte comme n'importe qui : **jamais en production**.
+- `AUTH_MODE` absent ou `entra` : Microsoft Entra ID. `ENTRA_CLIENT_ID`, `ENTRA_CLIENT_SECRET`, `ENTRA_TENANT_ID` et `SECRET_KEY` sont alors obligatoires, sans quoi l'application refuse de démarrer.
 
 > [!CAUTION]
 > Ne jamais commiter le fichier `.env`. Il est déjà listé dans le `.gitignore`, tout comme les fichiers `*.db` (`database/db_oceens.db`, `cache_llm.db`).
@@ -524,7 +512,7 @@ validé (format + domaine autorisé) et les doublons sont refusés.
 
 ## Checklist de déploiement
 
-- [ ] `.env` créé avec les vraies credentials Azure et une `SECRET_KEY` dédiée
+- [ ] `.env` créé avec `AUTH_MODE` absent ou `entra`, les vraies credentials Azure et une `SECRET_KEY` dédiée
 - [ ] Certificat SSL valide (Let's Encrypt ou équivalent)
 - [ ] `https_only=True` dans le SessionMiddleware
 - [ ] Base de données présente (`database/db_oceens.db`) ou volume Docker monté

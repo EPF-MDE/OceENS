@@ -21,13 +21,16 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, Request
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from sqlmodel import Session, select
 from starlette.middleware.sessions import SessionMiddleware
 import uvicorn
 
-from core.auth import router as auth_router
-from core.database import create_db_and_tables
+from core.auth import AUTH_MODE, SECRET_KEY, router as auth_router
+from core.database import create_db_and_tables, engine
 from core.dependencies import logger
-from core.seed import seed_all_if_necessary
+from core.seed import DEFAULT_PROVIDER_NAME, seed_all_if_necessary
+from models import LLMProvider
+from services.llm_client import config_problems
 
 from routers import (
     pages,
@@ -65,6 +68,28 @@ def _maybe_start_summaries_daemon():
     return subprocess.Popen([sys.executable, "summaries_generator_daemon.py"])
 
 
+def _warn_about_default_provider():
+    """Journalise ce qui fera échouer chaque synthèse du fournisseur par défaut.
+
+    Ici et non dans le seed : les règles vivent dans `services`, que
+    `core` ne peut pas importer. Vérifié à chaque démarrage, et non à
+    la seule création de la ligne, pour couvrir aussi une ligne modifiée à la
+    main.
+    """
+    with Session(engine) as session:
+        provider = session.exec(
+            select(LLMProvider).where(LLMProvider.name == DEFAULT_PROVIDER_NAME)
+        ).first()
+        if provider is None:
+            return
+        for problem in config_problems(provider):
+            logger.warning(
+                f"Fournisseur « {DEFAULT_PROVIDER_NAME} » : {problem}. Ses "
+                "synthèses échoueront : corrigez-le dans /backend/providers "
+                "(ou, sur une base neuve, les variables DEFAULT_PROVIDER_*)."
+            )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Cycle de vie de l'application : setup au démarrage, teardown à l'arrêt.
@@ -76,6 +101,7 @@ async def lifespan(app: FastAPI):
     logger.info("Initialisation de la base de données...")
     create_db_and_tables()
     seed_all_if_necessary()
+    _warn_about_default_provider()
 
     # Lancer le daemon de synthèses en parallèle d'uvicorn (optionnel)
     daemon_process = _maybe_start_summaries_daemon()
@@ -107,10 +133,9 @@ def create_app():
     # SessionMiddleware (authentification)
     app.add_middleware(
         SessionMiddleware,
-        secret_key=os.environ.get(
-            "SECRET_KEY", "Y3mNqRjGQixkKjF9GXBCbOw2fHyC1wA3wqbJcQoIxt0="
-        ),
-        https_only=True,
+        secret_key=SECRET_KEY,
+        # En mode dev, le cookie doit passer en http://localhost
+        https_only=AUTH_MODE != "dev",
         same_site="lax",
     )
 
@@ -119,7 +144,9 @@ def create_app():
         """Renvoie toute erreur vers l'accueil, qui choisit le dashboard."""
         response = await call_next(request)
 
-        if response.status_code == 404 and request.url.path != "/":
+        # `/dev/login` répond 404 hors AUTH_MODE=dev, au lieu d'une redirection :
+        # une sonde voit ainsi que la connexion de développement est absente.
+        if response.status_code == 404 and request.url.path not in ("/", "/dev/login"):
             return RedirectResponse(url="/", status_code=303)
         return response
 

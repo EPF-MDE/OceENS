@@ -1,9 +1,12 @@
 """Peuplement initial de la base de données (seed).
 
-Ce module remplit la base avec des données de départ : filières (toujours
-synchronisées depuis un CSV), fournisseur LLM par défaut (idempotent), puis un
-jeu de données de démonstration (utilisateurs, sondages, réponses...) UNIQUEMENT
-si la base est vide.
+Ce module remplit la base avec des données de départ. Sont toujours seedées, de
+façon idempotente, les données de référence dont l'application a besoin pour
+fonctionner : les filières (synchronisées depuis un CSV), le fournisseur LLM
+par défaut, le taux de change et la grille tarifaire. Le jeu de données de
+démonstration (utilisateurs, rôles, sondages, réponses...) n'est inséré QUE si
+la base est vide : les rôles seedés sont des droits sur de vrais programmes,
+qu'on ne distribue pas à une base déjà en service.
 
 Point d'entrée : `seed_all_if_necessary()`, appelé au démarrage de l'app.
 """
@@ -11,6 +14,7 @@ Point d'entrée : `seed_all_if_necessary()`, appelé au démarrage de l'app.
 from sqlmodel import Session, delete, select
 from pathlib import Path
 import logging
+import os
 
 import csv
 import json
@@ -63,6 +67,28 @@ ADDITIONAL_STUDENT_USERS = [
 ]
 
 
+# Utilisateurs à rôle unique : (user_id, mail, rôle). Chacun porte exactement
+# un rôle scopé, ce que ne fait aucun autre utilisateur du jeu de démonstration
+# — 1 et 6 cumulent `admin` avec leur rôle métier, si bien qu'on ne pourrait
+# pas se connecter en simple animateur, responsable de programme ou direction
+# de campus. Les périmètres reprennent ceux des sondages seedés
+# (SEEDED_SURVEYS) : chacun voit des données dès sa première connexion. Le
+# campus est celui du sondage fermé, seul type de sondage qu'affiche le
+# dashboard d'une direction de campus.
+#
+# Ce sont des données de démonstration, au même titre que les sondages : un
+# rôle scopé est un droit sur de vrais programmes, et l'insérer dans une base
+# déjà peuplée reviendrait à accorder ce droit à qui se connecte avec ce mail.
+# Ils ne sont donc seedés que sur une base vide, par `seed_users` (le mail) et
+# `seed_roles` (le rôle), comme le reste de la démo — d'où des identifiants
+# fixes, qui suivent le dernier du jeu de démo (ADDITIONAL_STUDENT_USERS, 22).
+SINGLE_ROLE_USERS = [
+    (23, "oceens.facilitator@epf.fr", "facilitator:MDAI5"),
+    (24, "oceens.program.manager@epf.fr", "program_manager:MDAI5"),
+    (25, "oceens.campus.manager@epf.fr", "campus_manager:Troyes"),
+]
+
+
 # submission_id, user_id, created_at
 SEEDED_SUBMISSIONS = [
     (1, 1, "2026-06-30 16:24:04"),
@@ -84,24 +110,31 @@ SEEDED_SURVEYS = [
         "program": "MDAI5",
         "campus": "Montpellier",
         "answers_file": "seed_answers.csv",
+        "status": 1,
     },
     {
         "survey_id": 2,
         "program": "MDAI4",
         "campus": "Montpellier",
         "answers_file": "seed_answers_survey_2.csv",
+        "status": 1,
     },
     {
         "survey_id": 3,
         "program": "MIAN5",
         "campus": "Saint-Nazaire",
         "answers_file": "seed_answers_survey_3.csv",
+        "status": 1,
     },
     {
         "survey_id": 4,
         "program": "MDID5",
         "campus": "Troyes",
         "answers_file": "seed_answers_survey_4.csv",
+        # Fermé (0), là où les autres sont ouverts (1) : le dashboard d'une
+        # direction de campus n'affiche que les sondages fermés ayant des
+        # répondants, et resterait vide sans un sondage dans cet état.
+        "status": 0,
     },
 ]
 
@@ -119,6 +152,7 @@ def seed_users(session: Session):
         (7, "arnaud.jousset@epf.fr"),
         (8, "etienne.gibaud@epf.fr"),
         *ADDITIONAL_STUDENT_USERS,
+        *[(user_id, mail) for user_id, mail, _ in SINGLE_ROLE_USERS],
     ]
     for u_data in user_data:
         user = User(user_id=u_data[0], mail=u_data[1])
@@ -138,6 +172,7 @@ def seed_roles(session: Session):
         (6, "campus_manager:Montpellier"),
         (7, "admin"),
         (8, "admin"),
+        *[(user_id, role) for user_id, _, role in SINGLE_ROLE_USERS],
     ]
     for r_data in role_data:
         role = Role(user_id=r_data[0], role=r_data[1])
@@ -644,7 +679,7 @@ def seed_surveys(session: Session):
             survey_id=survey_data["survey_id"],
             program=survey_data["program"],
             semester="Automne",
-            status=1,
+            status=survey_data["status"],
             school_year="2026-2027",
             password=None,
         )
@@ -963,12 +998,25 @@ def seed_answers(session: Session):
 DEFAULT_PROVIDER_NAME = "Ollama EPF"
 
 
+def _setting(name, default):
+    """Valeur de la variable d'environnement `name`, `default` si absente ou vide."""
+    return os.environ.get(name, "").strip() or default
+
+
 def seed_llm_providers(session: Session):
-    """Crée le fournisseur LLM historique s'il n'existe pas.
+    """Crée le fournisseur LLM par défaut s'il n'existe pas.
+
+    Le déploiement le décrit par quatre variables d'environnement
+    (`DEFAULT_PROVIDER_*`, voir `.env.example`) ; chacune, absente ou vide,
+    garde la valeur historique : le LLM de l'école (locallm). Aucun de ces
+    noms ne commence par `LLM_` ni ne finit par `_API_KEY` : un fournisseur ne
+    peut pas lire l'une de ces variables comme sa clé.
 
     Relançable sans doublon : la présence est testée sur `name`, qui sert de
-    clé fonctionnelle. Aucune clé d'API n'est écrite ici, uniquement le nom de
-    la variable d'environnement qui la porte.
+    clé fonctionnelle. Une ligne existante n'est jamais modifiée, même si les
+    variables ont changé : un administrateur a pu la corriger à la main.
+    Aucune clé d'API n'est écrite ici, uniquement le nom de la variable
+    d'environnement qui la porte.
     """
 
     existing = session.exec(
@@ -980,10 +1028,12 @@ def seed_llm_providers(session: Session):
     session.add(
         LLMProvider(
             name=DEFAULT_PROVIDER_NAME,
-            api_type="ollama",
-            base_url="https://locallm.mde.epf.fr/ollama",
-            api_key_env="LLM_API_KEY",
-            default_model="gemma4:26b",
+            api_type=_setting("DEFAULT_PROVIDER_API_TYPE", "ollama"),
+            base_url=_setting(
+                "DEFAULT_PROVIDER_BASE_URL", "https://locallm.mde.epf.fr/ollama"
+            ),
+            api_key_env=_setting("DEFAULT_PROVIDER_KEY_ENV", "LLM_API_KEY"),
+            default_model=_setting("DEFAULT_PROVIDER_MODEL", "gemma4:26b"),
             is_active=True,
         )
     )
@@ -1097,11 +1147,15 @@ def seed_settings(session: Session):
 
 
 def seed_prompts(session: Session):
-    """Remplit la table prompts."""
+    """Remplit la table prompts.
+
+    Le prompt ne nomme aucun modèle : la synthèse prend alors celui du
+    fournisseur, que `seed_llm_providers` lit dans `DEFAULT_PROVIDER_MODEL`.
+    """
 
     prompt = Prompt(
-        description="Phrases représentatives (positives et négatives) avec Gemma4",
-        model="gemma4:26b",
+        description="Phrases représentatives (positives et négatives)",
+        model=None,
         prompt_text="""
 Tu trouveras ci-dessous une une liste de réponses à une question de satisfaction.
 1/ Regroupe les phrases positives et les phrases négatives en deux catégories sous forme de liste à puce avec une phrase par ligne). En cas de doublon, ne met qu'une seule ligne et rajoute le nombre d’occurrences entre parenthèse. Si une catégorie est vide ne l'affiche pas.
@@ -1121,9 +1175,10 @@ Réponses : ```{ANSWERS}```
 def seed_all_if_necessary():
     """Point d'entrée du seed, appelé au démarrage de l'application.
 
-    Toujours exécuté : synchro des filières et du fournisseur LLM par défaut
-    (idempotents). Le jeu de données de démo n'est inséré que si la base est
-    vide (test: présence d'au moins un utilisateur).
+    Toujours exécuté : synchro des filières, du fournisseur LLM par défaut, du
+    taux de change et de la grille tarifaire (idempotents). Le jeu de données
+    de démo n'est inséré que si la base est vide (test: présence d'au moins un
+    utilisateur).
     """
     with Session(engine) as session:
         # Toujours synchroniser les programmes depuis le CSV
@@ -1143,26 +1198,26 @@ def seed_all_if_necessary():
         seed_model_prices(session)
 
         # Seeder le reste uniquement si la base est vide
-        if session.query(User).first():
-            return
+        database_is_empty = session.query(User).first() is None
 
-        seed_users(session)
-        seed_roles(session)
+        if database_is_empty:
+            seed_users(session)
+            seed_roles(session)
 
-        seed_templates(session)
-        seed_sections(session)
-        seed_questions(session)
-        seed_options(session)
+            seed_templates(session)
+            seed_sections(session)
+            seed_questions(session)
+            seed_options(session)
 
-        seed_surveys(session)
-        seed_modules(session)
-        seed_respondents(session)
-        seed_submissions(session)
+            seed_surveys(session)
+            seed_modules(session)
+            seed_respondents(session)
+            seed_submissions(session)
 
-        seed_answers(session)
+            seed_answers(session)
 
-        seed_prompts(session)
+            seed_prompts(session)
 
-        seed_stats(session)
+            seed_stats(session)
 
-        logger.debug("Database seeding completed successfully!")
+            logger.debug("Database seeding completed successfully!")

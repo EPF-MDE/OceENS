@@ -1,22 +1,18 @@
 """Contrôle de rôle des routes qui modifient les rôles, les sondages et les synthèses.
 
 Chaque test passe par la route HTTP, sur une base SQLite jetable.
-Le TestClient de Starlette demande le paquet `httpx2`, absent de requirements.txt.
+Le TestClient de Starlette demande le paquet `httpx2`, dans requirements.txt.
 """
 
 import base64
 import json
-import os
 
 import itsdangerous
 import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import Session, SQLModel, create_engine
 
-# main.py lit ces variables à l'import et s'arrête si elles manquent.
-for name in ("ENTRA_CLIENT_ID", "ENTRA_CLIENT_SECRET", "ENTRA_TENANT_ID", "SECRET_KEY"):
-    os.environ.setdefault(name, "test")
-
+from core.auth import SECRET_KEY
 from core.database import get_session
 from main import app
 from models import Program, Role, Summary, Survey, User
@@ -84,7 +80,7 @@ def client(engine):
 def sign_in(client, email):
     """Pose le cookie de session que le login Microsoft aurait créé."""
     data = base64.b64encode(json.dumps({"user": {"email": email}}).encode())
-    signer = itsdangerous.TimestampSigner(os.environ["SECRET_KEY"])
+    signer = itsdangerous.TimestampSigner(SECRET_KEY)
     client.cookies.set("session", signer.sign(data).decode())
 
 
