@@ -9,7 +9,8 @@ les modules dédiés :
 - `oceens.core.security` : authentification, rôles et périmètres ;
 - `oceens.core.dependencies` : `templates` et `logger` partagés ;
 - `oceens.services.helpers` : navigation, statistiques, filtres, tri ;
-- `oceens.services` : agrégations, export CSV, client LLM ;
+- `oceens.services` : agrégations, export CSV, coûts ;
+- `oceens.llm` : client des fournisseurs LLM ;
 - `oceens.production_signals` : erreurs et logs envoyés à PostHog.
 """
 
@@ -34,7 +35,7 @@ from oceens.core.database import create_db_and_tables, engine
 from oceens.core.dependencies import logger
 from oceens.core.seed import DEFAULT_PROVIDER_NAME, seed_all_if_necessary
 from oceens.models import LLMProvider
-from oceens.services.llm_client import config_problems
+from oceens.llm import config_problems
 
 from oceens.routers import (
     pages,

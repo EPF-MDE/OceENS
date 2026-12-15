@@ -5,7 +5,7 @@ from sqlmodel import Session, SQLModel, create_engine, select
 
 from oceens.core.seed import DEFAULT_PROVIDER_NAME, seed_llm_providers
 from oceens.models import LLMProvider
-from oceens.services.llm_client import config_problems, is_allowed_api_key_env
+from oceens.llm import config_problems, is_allowed_api_key_env
 
 PROVIDER_SETTINGS = (
     "DEFAULT_PROVIDER_API_TYPE",

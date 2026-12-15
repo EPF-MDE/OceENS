@@ -439,7 +439,7 @@ cannot point at a system secret (`SECRET_KEY`, `ENTRA_CLIENT_SECRET`…).
 
 Every provider reports its failures in its own format: an exhausted credit is a
 `429 insufficient_quota` at OpenAI, but a `400 "Your credit balance is too low"` at
-Anthropic. `oceens.services.llm_client` normalises those answers into categories (`quota`,
+Anthropic. `oceens.llm` normalises those answers into categories (`quota`,
 `rate_limit`, `auth`, `model`, `server`) and derives a readable message from them:
 
 > ⚠️ Crédit ou quota épuisé chez le fournisseur : la clé est valide mais le compte ne peut
@@ -634,10 +634,12 @@ OceENS/
     │       ├── prices.py          #       Per-model price list
     │       └── costs.py           #       Global cost and per-survey cost
     │
+    ├── llm/                       # Multi-provider LLM client (ollama/openai/anthropic)
+    │   └── __init__.py            #     Its whole interface; the adapters are private modules
+    │
     ├── services/                  # Business logic
     │   ├── helpers.py             #     Navigation, statistics, filters, sorting
     │   ├── visualisation_data.py  #     Aggregations and visualisation context
-    │   ├── llm_client.py          #     Multi-provider LLM client (ollama/openai/anthropic)
     │   ├── llm_costs.py           #     Summary cost (measured tokens × price list)
     │   ├── export_pdf.py          #     PDF export of the results (Playwright)
     │   └── export_csv.py          #     CSV export of the answers

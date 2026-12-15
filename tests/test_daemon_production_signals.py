@@ -10,6 +10,7 @@ import json
 import logging
 import sys
 import threading
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -60,11 +61,13 @@ class FailingProvider(Handler):
     """Connaît le modèle, mais répond `500` à chaque génération."""
 
     def do_GET(self):
+        self.server.authorizations.append(self.headers.get("Authorization"))
         self.answer(200, {"data": [{"id": MODEL}]})
 
     def do_POST(self):
-        self.body()
-        self.answer(500, PROVIDER_FAILURE)
+        prompt = json.loads(self.body())["messages"][0]["content"]
+        status, reply = self.server.reply
+        self.answer(status, reply(prompt))
 
 
 class RecordingPostHog(Handler):
@@ -74,12 +77,16 @@ class RecordingPostHog(Handler):
         body = self.body()
         if self.path.startswith("/batch"):
             self.server.received.extend(json.loads(body)["batch"])
+        if self.path == production_signals.LOGS_PATH:
+            self.server.logs.append(body)
         self.answer(200, {"status": 1})
 
 
 @pytest.fixture
 def provider_stub():
     server = Stub(FailingProvider)
+    server.authorizations = []
+    server.reply = 500, lambda prompt: PROVIDER_FAILURE
     yield server
     server.shutdown()
 
@@ -87,6 +94,7 @@ def provider_stub():
 @pytest.fixture
 def posthog_stub():
     server = Stub(RecordingPostHog)
+    server.logs = []
     yield server
     server.shutdown()
 
@@ -176,7 +184,71 @@ def test_the_failure_is_still_logged_and_filed_as_before(session, signals, caplo
     [warning] = caplog.records
     assert warning.levelno == logging.WARNING
     assert "réponse vide (HTTP 500)" in warning.getMessage()
-    assert "Internal server error" in warning.getMessage()
+    assert "Internal server error" not in warning.getMessage()
+    assert "Internal server error" in summary_row.metadata_text
+
+
+def logs_received(posthog_stub):
+    return b"".join(posthog_stub.logs).decode("utf-8", "replace")
+
+
+@pytest.mark.parametrize("status, reply, kind", [
+    (422, lambda prompt: {"detail": [{"msg": "Field required", "input": prompt}]}, "unknown"),
+    (500, lambda prompt: {"error": f"cannot answer {prompt}"}, "server"),
+    (200, lambda prompt: {"choices": [], "prompt": prompt}, "unknown"),
+])
+def test_a_reply_repeating_the_prompt_stays_on_the_server(
+    session, signals, provider_stub, posthog_stub, status, reply, kind
+):
+    written = uuid.uuid4().hex
+    session.get(Answer, 1).value = written
+    provider_stub.reply = status, reply
+
+    summary_row = work_on_the_summary(session, signals)
+
+    [exception] = exceptions_received(posthog_stub, signals)
+    logs = logs_received(posthog_stub)
+    assert written not in json.dumps(exception)
+    assert written not in logs
+    [raised] = exception["properties"]["$exception_list"]
+    for expected in ("Mistral", MODEL, f"HTTP {status}", kind):
+        assert expected in raised["value"]
+        assert expected in logs
+    assert (written in summary_row.metadata_text) is (status != 200)
+
+
+def use_key(session, monkeypatch, value):
+    monkeypatch.setenv("LLM_API_KEY", value)
+    session.get(LLMProvider, 1).api_key_env = "LLM_API_KEY"
+
+
+@pytest.mark.parametrize("ending", ["\r", "\r\n", " "])
+def test_a_key_is_sent_without_the_end_of_its_line(
+    session, signals, provider_stub, monkeypatch, ending
+):
+    key = uuid.uuid4().hex
+    use_key(session, monkeypatch, key + ending)
+    work_on_the_summary(session, signals)
+    assert provider_stub.authorizations == [f"Bearer {key}"]
+
+
+@pytest.mark.parametrize("inside", ["\r", "\n", "\x01", "\x7f"])
+def test_a_key_holding_a_control_character_is_refused_and_never_written(
+    session, signals, provider_stub, posthog_stub, monkeypatch, inside
+):
+    start, end = uuid.uuid4().hex, uuid.uuid4().hex
+    use_key(session, monkeypatch, f"{start}{inside}{end}")
+
+    summary_row = work_on_the_summary(session, signals)
+
+    assert provider_stub.authorizations == []
+    assert summary_row.http_status == daemon.STATUS_CONFIG_ERROR
+    assert "LLM_API_KEY" in summary_row.metadata_text
+    [exception] = exceptions_received(posthog_stub, signals)
+    for written in (json.dumps(exception), logs_received(posthog_stub), summary_row.metadata_text):
+        assert "LLM_API_KEY" in written
+        assert start not in written
+        assert end not in written
 
 
 def test_an_unexpected_exception_is_captured_as_the_daemon_with_its_survey(

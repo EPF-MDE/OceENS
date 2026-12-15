@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 
-from oceens.services.llm_client import config_problems
+from oceens.llm import config_problems
 
 
 def provider(api_type="ollama", api_key_env="LLM_API_KEY"):

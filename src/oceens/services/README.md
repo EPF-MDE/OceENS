@@ -1,7 +1,7 @@
-# The candidate seam: `llm_client.py`
+# The candidate seam: `oceens.llm`
 
 The seam this application is most likely to need one day is
-`oceens.services.llm_client`, behind the summaries daemon: it is the one place
+`oceens.llm`, behind the summaries daemon: it is the one place
 where swapping the implementation would change something users feel. This file
 records that candidate and the facts around it. It is a note, not a change:
 nothing here is implemented, no interface is introduced, no wrapper is added
@@ -16,7 +16,7 @@ state.
 
 That delay is the property worth being able to change without rewriting the
 application, and most of it accrues behind this module: every remote call the
-daemon makes goes through `llm_client`, and the HTTP cache that can turn a
+daemon makes goes through `oceens.llm`, and the HTTP cache that can turn a
 generation into a disk read is built here too. The loop around it — serial, one
 row at a time — is the other half, and it is described below because it bounds
 what any change behind the seam can buy.
@@ -86,8 +86,8 @@ deleting `cache_llm.db` is what makes it one again.
 
 ## Where it sits
 
-`llm_client` is a public module of the `services` package — no leading
-underscore, so it may be imported from outside under the boundary rule in
-`../README.md`, and it is imported by name rather than through
-`services/__init__.py`. Its two callers are the daemon and the provider
-administration screens (`oceens.routers.llm.providers`).
+`oceens.llm` is a package of its own: its `__init__.py` lists all it offers, and
+the three provider adapters are private modules, so `tach check` rejects an
+import of one from outside (the rule is in `../README.md`). Its callers are the
+daemon, the provider administration screens (`oceens.routers.llm.providers`) and
+`main.py`, which checks the default provider's configuration at startup.

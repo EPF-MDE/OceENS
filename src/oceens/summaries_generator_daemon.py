@@ -11,7 +11,7 @@ par la table `summaries`, qui sert de file d'attente :
 traiter, `200` est fait, toute autre valeur est un échec conservé pour le
 diagnostic. Le daemon ne modifie jamais `Survey.status`.
 
-Le dialogue HTTP avec le modèle est délégué à `oceens.services.llm_client` : ce
+Le dialogue HTTP avec le modèle est délégué à `oceens.llm` : ce
 fichier ne connaît ni URL, ni format de payload, ni fournisseur particulier.
 
 À lancer à la main uniquement : il boucle, écrit en base et contacte un
@@ -19,7 +19,6 @@ service externe.
 """
 
 import atexit
-import json
 import logging
 import signal
 import sys
@@ -33,11 +32,12 @@ from sqlmodel import Session, select
 from oceens import production_signals
 from oceens.core.database import engine
 from oceens.models import Answer, LLMProvider, Prompt, Submission, Summary
-from oceens.services.llm_client import (
+from oceens.llm import (
     LLMConfigError,
     ask_model,
     build_cache_session,
     check_model,
+    classify_error,
     format_error_text,
     format_metadata_text,
 )
@@ -291,20 +291,23 @@ def process_summary(session, summary_row, http_session, md, checked_models, sign
         # Le JSON brut du fournisseur part dans les logs, pour le diagnostic ;
         # la base reçoit la version lisible, qui dit quoi corriger (crédit
         # épuisé, débit dépassé, clé refusée…).
-        error_text = format_error_text(provider, model, status_code, metadata)
+        # Le détail du fournisseur reste dans la synthèse : il peut citer le prompt.
+        error = ProviderError(
+            f"fournisseur {provider.name}, modèle {model}, HTTP {status_code}, "
+            f"erreur {classify_error(status_code, metadata)}"
+        )
         logger.warning(
-            "Synthèse %s : réponse vide (HTTP %s) — %s — réponse brute : %s",
+            "Synthèse %s : réponse vide (HTTP %s) — %s",
             summary_row.summary_id,
             status_code,
-            error_text,
-            json.dumps(metadata, default=str),
+            error,
         )
-        signals.report(ProviderError(error_text))
+        signals.report(error)
         finish_summary(
             session,
             summary_row,
             status_code,
-            metadata_text=error_text,
+            metadata_text=format_error_text(provider, model, status_code, metadata),
         )
         return
 

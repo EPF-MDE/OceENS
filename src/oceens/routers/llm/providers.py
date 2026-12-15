@@ -1,6 +1,5 @@
 ﻿"""Administration des fournisseurs LLM."""
 
-import os
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from requests.exceptions import RequestException
@@ -9,10 +8,12 @@ from oceens.core.auth import get_current_user
 from oceens.core.database import SessionDep
 from oceens.models import LLMProvider, Prompt, Role, User
 from oceens.core.dependencies import logger, templates
-from oceens.services.llm_client import (
+from oceens.llm import (
     ERROR_AUTH,
     ERROR_QUOTA,
     LLMConfigError,
+    has_api_key,
+    is_allowed_api_key_env,
     list_models,
     ping_generation,
 )
@@ -53,9 +54,7 @@ def backend_providers(request: Request, session: SessionDep):
     # 5. Pour chaque fournisseur, enrichir les donnÃ©es avec info utiles
     provider_data = []
     for provider in providers:
-        # VÃ©rifier si la clÃ© d'env (ex: OPENAI_API_KEY) existe dans l'environnement
-        # Important: on ne rÃ©cupÃ¨re jamais la VALEUR, juste son existence
-        key_present = os.getenv(provider.api_key_env) is not None
+        key_present = has_api_key(provider)
 
         # Compter combien de prompts utilisent ce fournisseur
         # Utile pour empÃªcher la suppression si le fournisseur est rÃ©fÃ©rencÃ©
@@ -102,44 +101,10 @@ def backend_provider_new(request: Request, session: SessionDep):
     })
 
 
-# Whitelist pour api_key_env
-ALLOWED_API_KEY_PATTERNS = ("LLM_", "_API_KEY")
-
-
-def _validate_api_key_env(value: str) -> tuple[bool, str]:
-    """Valide le nom de la variable d'environnement contre une whitelist.
-
-    SÃ©curitÃ© critique: empÃªcher un admin malveillant de pointer un fournisseur
-    vers une clÃ© sensible (SECRET_KEY, ENTRA_CLIENT_SECRET, etc) et la divulguer
-    Ã  un serveur externe.
-
-    La clÃ© elle-mÃªme n'est jamais affichÃ©e, mais si on la laisse l'admin pointer
-    Ã  n'importe quelle variable, il pourrait voler les secrets du systÃ¨me.
-
-    Retourne: (est_valide: bool, message_erreur: str)
-    """
-    # VÃ©rifier que la variable n'est pas vide
-    if not value:
-        return False, "La variable d'environnement est requise"
-
-    # VÃ©rifier format: seulement majuscules, chiffres, underscores
-    # "value.replace("_", "").isalnum()" = aprÃ¨s enlever underscores, c'est alphanumÃ©rique?
-    # "not value.isupper()" = contient au moins une minuscule?
-    if not value.replace("_", "").isalnum() or not value.isupper():
-        return False, "Doit contenir uniquement des majuscules, chiffres et underscores"
-
-    # VÃ©rifier que Ã§a commence par LLM_ OU finit par _API_KEY
-    # Exemples acceptÃ©s: LLM_API_KEY, OPENAI_API_KEY, LLM_ANTHROPIC_KEY
-    if not any(value.startswith(p) or value.endswith(p) for p in ALLOWED_API_KEY_PATTERNS):
-        return False, f"Doit commencer par LLM_ ou finir par _API_KEY"
-
-    # Blacklist: interdire les variables sensibles du systÃ¨me
-    forbidden = ("SECRET_KEY", "ENTRA_CLIENT_ID", "ENTRA_CLIENT_SECRET", "ENTRA_TENANT_ID")
-    if value in forbidden:
-        return False, f"La variable {value} est rÃ©servÃ©e au systÃ¨me"
-
-    # Tout est bon!
-    return True, ""
+REFUSED_KEY_NAME = (
+    "Nom de variable refusé : majuscules, chiffres et underscores uniquement, "
+    "commençant par LLM_ ou finissant par _API_KEY"
+)
 
 
 @backend_router.post("/providers/create")
@@ -180,14 +145,12 @@ def create_provider(
         return RedirectResponse(url="/", status_code=403)
 
     # 2. VALIDATION - api_key_env
-    # Appeler la fonction de validation avec whitelist
-    valid, error_msg = _validate_api_key_env(api_key_env)
-    if not valid:
+    if not is_allowed_api_key_env(api_key_env):
         # Si validation Ã©choue, renvoyer le formulaire avec le message d'erreur
         return templates.TemplateResponse(request, "backend/llm/provider_form.html", {
             "request": request,
             "provider": None,
-            "error": error_msg,
+            "error": REFUSED_KEY_NAME,
         }, status_code=400)  # 400 = Bad Request
 
     # 3. VALIDATION - UnicitÃ© du nom
@@ -306,12 +269,11 @@ def update_provider(
         )
 
     # 3. VALIDATION - api_key_env (mÃªme rÃ¨gle que la crÃ©ation)
-    valid, error_msg = _validate_api_key_env(api_key_env)
-    if not valid:
+    if not is_allowed_api_key_env(api_key_env):
         return templates.TemplateResponse(request, "backend/llm/provider_form.html", {
             "request": request,
             "provider": provider,
-            "error": error_msg,
+            "error": REFUSED_KEY_NAME,
         }, status_code=400)  # 400 = Bad Request
 
     # 4. VALIDATION - UnicitÃ© du nom, en excluant CE fournisseur

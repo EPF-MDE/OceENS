@@ -202,7 +202,7 @@ LLM_API_KEY=<your key>
 
 A quick check, without going through the interface. **The key has to be in this command's
 own environment, not only in the `.env`**: `load_dotenv()` is called by the application,
-by the daemon and by the authentication module, but not by `oceens.services.llm_client`,
+by the daemon and by the authentication module, but not by `oceens.llm`,
 which is all this command imports. Without the prefix below it raises `LLMConfigError`
 whatever the `.env` holds.
 
@@ -213,14 +213,14 @@ the variable around it differs.
 
 ```powershell
 $env:LLM_API_KEY = "<your key>"
-uv run python -c "from types import SimpleNamespace; from oceens.services import llm_client as c; p = SimpleNamespace(name='Ollama EPF', api_type='ollama', base_url='https://locallm.mde.epf.fr/ollama', api_key_env='LLM_API_KEY', default_model='gemma4:26b'); print(c.check_model(p, 'gemma4:26b')); print(c.ping_generation(p, 'gemma4:26b'))"
+uv run python -c "from types import SimpleNamespace; import oceens.llm as c; p = SimpleNamespace(name='Ollama EPF', api_type='ollama', base_url='https://locallm.mde.epf.fr/ollama', api_key_env='LLM_API_KEY', default_model='gemma4:26b'); print(c.check_model(p, 'gemma4:26b')); print(c.ping_generation(p, 'gemma4:26b'))"
 Remove-Item Env:LLM_API_KEY
 ```
 
 **macOS / Linux (bash)**
 
 ```bash
-LLM_API_KEY=<your key> uv run python -c "from types import SimpleNamespace; from oceens.services import llm_client as c; p = SimpleNamespace(name='Ollama EPF', api_type='ollama', base_url='https://locallm.mde.epf.fr/ollama', api_key_env='LLM_API_KEY', default_model='gemma4:26b'); print(c.check_model(p, 'gemma4:26b')); print(c.ping_generation(p, 'gemma4:26b'))"
+LLM_API_KEY=<your key> uv run python -c "from types import SimpleNamespace; import oceens.llm as c; p = SimpleNamespace(name='Ollama EPF', api_type='ollama', base_url='https://locallm.mde.epf.fr/ollama', api_key_env='LLM_API_KEY', default_model='gemma4:26b'); print(c.check_model(p, 'gemma4:26b')); print(c.ping_generation(p, 'gemma4:26b'))"
 ```
 
 Expected: `True`, then `(True, None, None)`. `check_model` alone is not enough — the model
