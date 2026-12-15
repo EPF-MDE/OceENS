@@ -3,9 +3,8 @@
 from typing import Optional
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
-from sqlmodel import delete, select
+from oceens import survey_templates
 from oceens.core.database import SessionDep
-from oceens.models import Option, Question, Section, Survey, Template
 from oceens.core.dependencies import templates
 from oceens.core.security import signed_in_user
 
@@ -13,19 +12,28 @@ api_router = APIRouter(tags=["API"], prefix="/api")
 backend_router = APIRouter(tags=["Backend"], prefix="/backend")
 
 # Comme ailleurs, chaque route commence par le même contrôle admin
-# (signed_in_user, puis "admin" dans les rôles). Règle métier récurrente :
-# un template "actif" (utilisé) ne peut pas être modifié ni supprimé.
+# (signed_in_user, puis "admin" dans les rôles).
+
+# Le statut et le texte de chaque refus du paquet survey_templates.
+_REFUSALS = {
+    "unknown_template": (404, "Template introuvable."),
+    "template_active": (409, "Désactivez le template avant de le modifier."),
+    "template_in_use": (
+        409,
+        "Ce template est utilisé par des sondages existants et ne peut pas être supprimé.",
+    ),
+}
+
+
+def _refused(refusal: survey_templates.TemplateError) -> JSONResponse:
+    status, message = _REFUSALS[refusal.reason]
+    return JSONResponse({"error": message}, status_code=status)
 
 
 # ┌─ Page : Gestion des templates (admin only) ─────────────────────────┐
 @backend_router.get("/templates", response_class=HTMLResponse)
 def backend_templates_page(request: Request, session: SessionDep):
-    """Page d'admin listant les templates avec leurs sections/questions/sondages.
-
-    Charge tout en une passe puis reconstruit la hiérarchie en mémoire
-    (sections par template, questions par section) pour éviter les requêtes
-    imbriquées dans le template HTML.
-    """
+    """Page d'admin listant les templates avec leurs sections/questions/sondages."""
     user, roles = signed_in_user(request, session)
     if not user:
         return RedirectResponse(url="/")
@@ -33,46 +41,12 @@ def backend_templates_page(request: Request, session: SessionDep):
     if "admin" not in roles:
         return RedirectResponse(url="/")
 
-    all_templates = session.exec(select(Template).order_by(Template.template_id)).all()
-    all_sections  = session.exec(select(Section).order_by(Section.template_id, Section.order)).all()
-    all_questions = session.exec(select(Question).order_by(Question.section_id, Question.question_id)).all()
-
-    all_surveys = session.exec(
-        select(Survey).order_by(Survey.template_id, Survey.survey_id)
-    ).all()
-
-    surveys_by_template: dict = {}
-    for sv in all_surveys:
-        surveys_by_template.setdefault(sv.template_id, []).append(sv)
-
-    used_template_ids = set(surveys_by_template.keys())
-
-    questions_by_section: dict = {}
-    for q in all_questions:
-        questions_by_section.setdefault(q.section_id, []).append(q)
-
-    sections_by_template: dict = {}
-    for sec in all_sections:
-        sections_by_template.setdefault(sec.template_id, []).append(
-            {"section": sec, "questions": questions_by_section.get(sec.section_id, [])}
-        )
-
-    templates_data = [
-        {
-            "template": tpl,
-            "in_use": tpl.template_id in used_template_ids,
-            "sections": sections_by_template.get(tpl.template_id, []),
-            "surveys": surveys_by_template.get(tpl.template_id, []),
-        }
-        for tpl in all_templates
-    ]
-
     return templates.TemplateResponse(
         request=request,
         name="backend/templates.html",
         context={
             "user": user,
-            "templates_data": templates_data,
+            "templates_data": survey_templates.list_templates(session),
             "success": request.query_params.get("success"),
             "error": request.query_params.get("error"),
         },
@@ -95,16 +69,12 @@ def create_template(
     if "admin" not in roles:
         return JSONResponse({"error": "Accès refusé."}, status_code=403)
 
-    tpl = Template(name=name or None)
     try:
-        session.add(tpl)
-        session.commit()
-        session.refresh(tpl)
+        template_id = survey_templates.save_template(session, name)
     except Exception:
-        session.rollback()
         return JSONResponse({"error": "Erreur lors de la création."}, status_code=500)
 
-    return JSONResponse({"ok": True, "template_id": tpl.template_id})
+    return JSONResponse({"ok": True, "template_id": template_id})
 
 
 @api_router.put("/templates/{template_id}")
@@ -122,19 +92,11 @@ def update_template(
     if "admin" not in roles:
         return JSONResponse({"error": "Accès refusé."}, status_code=403)
 
-    tpl = session.get(Template, template_id)
-    if not tpl:
-        return JSONResponse({"error": "Template introuvable."}, status_code=404)
-
-    if tpl.active:
-        return JSONResponse({"error": "Désactivez le template avant de le modifier."}, status_code=409)
-
-    tpl.name = name or None
     try:
-        session.add(tpl)
-        session.commit()
+        survey_templates.save_template(session, name, template_id=template_id)
+    except survey_templates.TemplateError as refusal:
+        return _refused(refusal)
     except Exception:
-        session.rollback()
         return JSONResponse({"error": "Erreur lors de la mise à jour."}, status_code=500)
 
     return JSONResponse({"ok": True})
@@ -150,36 +112,11 @@ def delete_template(request: Request, template_id: int, session: SessionDep):
     if "admin" not in roles:
         return JSONResponse({"error": "Accès refusé."}, status_code=403)
 
-    tpl = session.get(Template, template_id)
-    if not tpl:
-        return JSONResponse({"error": "Template introuvable."}, status_code=404)
-
-    # Garde-fou : un template référencé par un sondage ne peut pas être supprimé
-    in_use = session.exec(
-        select(Survey).where(Survey.template_id == template_id).limit(1)
-    ).first()
-    if in_use:
-        return JSONResponse(
-            {"error": "Ce template est utilisé par des sondages existants et ne peut pas être supprimé."},
-            status_code=409,
-        )
-
     try:
-        # Suppression en cascade : questions → sections → template
-        sections = session.exec(
-            select(Section).where(Section.template_id == template_id)
-        ).all()
-        for sec in sections:
-            questions = session.exec(
-                select(Question).where(Question.section_id == sec.section_id)
-            ).all()
-            for q in questions:
-                session.delete(q)
-            session.delete(sec)
-        session.delete(tpl)
-        session.commit()
+        survey_templates.delete_template(session, template_id)
+    except survey_templates.TemplateError as refusal:
+        return _refused(refusal)
     except Exception:
-        session.rollback()
         return JSONResponse({"error": "Erreur lors de la suppression."}, status_code=500)
 
     return JSONResponse({"ok": True})
@@ -199,29 +136,20 @@ def toggle_template_active(request: Request, template_id: int, session: SessionD
     if "admin" not in roles:
         return JSONResponse({"error": "Accès refusé."}, status_code=403)
 
-    tpl = session.get(Template, template_id)
-    if not tpl:
-        return JSONResponse({"error": "Template introuvable."}, status_code=404)
-
-    tpl.active = not tpl.active
     try:
-        session.add(tpl)
-        session.commit()
+        active = survey_templates.toggle_template(session, template_id)
+    except survey_templates.TemplateError as refusal:
+        return _refused(refusal)
     except Exception:
-        session.rollback()
         return JSONResponse({"error": "Erreur lors de la mise à jour."}, status_code=500)
 
-    return JSONResponse({"ok": True, "active": tpl.active})
+    # 0 ou 1, comme en base, et non false ou true.
+    return JSONResponse({"ok": True, "active": int(active)})
 
 
 @api_router.post("/templates/{template_id}/duplicate")
 def duplicate_template(request: Request, template_id: int, session: SessionDep):
-    """Duplique un template en profondeur : sections → questions → options.
-
-    Crée une copie inactive du template et recopie toute sa hiérarchie. On
-    utilise session.flush() après chaque insertion pour récupérer les IDs
-    générés et les rattacher aux enfants.
-    """
+    """Duplique un template en profondeur : sections → questions → options."""
     user, roles = signed_in_user(request, session)
     if not user:
         return JSONResponse({"error": "Non authentifié."}, status_code=401)
@@ -229,70 +157,13 @@ def duplicate_template(request: Request, template_id: int, session: SessionDep):
     if "admin" not in roles:
         return JSONResponse({"error": "Accès refusé."}, status_code=403)
 
-    original = session.get(Template, template_id)
-    if not original:
-        return JSONResponse({"error": "Template introuvable."}, status_code=404)
-
     try:
-        # Nouveau template (inactif par défaut)
-        new_tpl = Template(
-            name=f"{original.name or 'Template'} (copie)",
-            active=False,
-        )
-        session.add(new_tpl)
-        session.flush()  # → new_tpl.template_id disponible
-
-        sections = session.exec(
-            select(Section)
-            .where(Section.template_id == template_id)
-            .order_by(Section.order)
-        ).all()
-
-        for sec in sections:
-            new_sec = Section(
-                template_id=new_tpl.template_id,
-                name=sec.name,
-                order=sec.order,
-                section_type=sec.section_type,
-            )
-            session.add(new_sec)
-            session.flush()  # → new_sec.section_id disponible
-
-            questions = session.exec(
-                select(Question)
-                .where(Question.section_id == sec.section_id)
-                .order_by(Question.question_id)
-            ).all()
-
-            for q in questions:
-                new_q = Question(
-                    section_id=new_sec.section_id,
-                    question_type=q.question_type,
-                    language=q.language,
-                    text_fr=q.text_fr,
-                    text_en=q.text_en,
-                    is_optional=q.is_optional,
-                )
-                session.add(new_q)
-                session.flush()  # → new_q.question_id disponible
-
-                options = session.exec(
-                    select(Option).where(Option.question_id == q.question_id)
-                ).all()
-
-                for opt in options:
-                    session.add(Option(
-                        question_id=new_q.question_id,
-                        text_fr=opt.text_fr,
-                        text_en=opt.text_en,
-                        is_positive=opt.is_positive,
-                    ))
-
-        session.commit()
+        copy_id = survey_templates.duplicate_template(session, template_id)
+    except survey_templates.TemplateError as refusal:
+        return _refused(refusal)
     except Exception:
-        session.rollback()
         return JSONResponse({"error": "Erreur lors de la duplication."}, status_code=500)
 
-    return JSONResponse({"ok": True, "template_id": new_tpl.template_id})
+    return JSONResponse({"ok": True, "template_id": copy_id})
 
 # └────────────────────────────────────────────────────────────────────┘

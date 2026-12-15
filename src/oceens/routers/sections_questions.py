@@ -3,19 +3,28 @@
 from typing import Optional
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import JSONResponse
-from sqlmodel import delete, select
+from oceens import survey_templates
 from oceens.core.database import SessionDep
 from oceens.core.security import signed_in_user
-from oceens.models import Answer, Question, Section, Template
 
 router = APIRouter(tags=["API"], prefix="/api")
 
-# Deux garde-fous reviennent dans toutes les routes de ce module :
-#   1. Contrôle admin (signed_in_user, puis "admin" dans les rôles).
-#   2. "Template actif → interdit de modifier" : on ne touche pas à un modèle
-#      en cours d'utilisation ; il faut d'abord le désactiver.
-#   3. Pour les questions : "réponses existantes → interdit de modifier/supprimer"
-#      pour ne pas casser des réponses déjà collectées.
+# Chaque route commence par le même contrôle admin (signed_in_user, puis
+# "admin" dans les rôles).
+
+# Le statut et le texte de chaque refus du paquet survey_templates. Celui de
+# "already_answered" dépend de la route.
+_REFUSALS = {
+    "unknown_template": (404, "Template introuvable."),
+    "unknown_section": (404, "Section introuvable."),
+    "unknown_question": (404, "Question introuvable."),
+    "template_active": (409, "Désactivez le template avant de le modifier."),
+}
+
+
+def _refused(refusal: survey_templates.TemplateError, already_answered: str = "") -> JSONResponse:
+    status, message = _REFUSALS.get(refusal.reason, (409, already_answered))
+    return JSONResponse({"error": message}, status_code=status)
 
 
 # ┌─ API : CRUD Sections (admin only) ──────────────────────────────────┐
@@ -36,27 +45,20 @@ def create_section(
     if "admin" not in roles:
         return JSONResponse({"error": "Accès refusé."}, status_code=403)
 
-    tpl = session.get(Template, template_id)
-    if not tpl:
-        return JSONResponse({"error": "Template introuvable."}, status_code=404)
-    if tpl.active:
-        return JSONResponse({"error": "Désactivez le template avant de le modifier."}, status_code=409)
-
-    sec = Section(
-        template_id=template_id,
-        name=name or None,
-        order=order,
-        section_type=section_type or None,
-    )
     try:
-        session.add(sec)
-        session.commit()
-        session.refresh(sec)
+        section_id = survey_templates.save_section(
+            session,
+            template_id=template_id,
+            name=name,
+            order=order,
+            section_type=section_type,
+        )
+    except survey_templates.TemplateError as refusal:
+        return _refused(refusal)
     except Exception:
-        session.rollback()
         return JSONResponse({"error": "Erreur lors de la création."}, status_code=500)
 
-    return JSONResponse({"ok": True, "section_id": sec.section_id})
+    return JSONResponse({"ok": True, "section_id": section_id})
 
 
 @router.put("/sections/{section_id}")
@@ -76,23 +78,17 @@ def update_section(
     if "admin" not in roles:
         return JSONResponse({"error": "Accès refusé."}, status_code=403)
 
-    sec = session.get(Section, section_id)
-    if not sec:
-        return JSONResponse({"error": "Section introuvable."}, status_code=404)
-
-    # Garde-fou : interdit de modifier une section d'un template actif
-    tpl = session.get(Template, sec.template_id)
-    if tpl and tpl.active:
-        return JSONResponse({"error": "Désactivez le template avant de le modifier."}, status_code=409)
-
-    sec.name = name or None
-    sec.order = order
-    sec.section_type = section_type or None
     try:
-        session.add(sec)
-        session.commit()
+        survey_templates.save_section(
+            session,
+            edited_id=section_id,
+            name=name,
+            order=order,
+            section_type=section_type,
+        )
+    except survey_templates.TemplateError as refusal:
+        return _refused(refusal)
     except Exception:
-        session.rollback()
         return JSONResponse({"error": "Erreur lors de la mise à jour."}, status_code=500)
 
     return JSONResponse({"ok": True})
@@ -108,32 +104,13 @@ def delete_section(request: Request, section_id: int, session: SessionDep):
     if "admin" not in roles:
         return JSONResponse({"error": "Accès refusé."}, status_code=403)
 
-    sec = session.get(Section, section_id)
-    if not sec:
-        return JSONResponse({"error": "Section introuvable."}, status_code=404)
-
-    tpl = session.get(Template, sec.template_id)
-    if tpl and tpl.active:
-        return JSONResponse({"error": "Désactivez le template avant de le modifier."}, status_code=409)
-
-    # Garde-fou : si une question de la section a des réponses, refuser (409)
-    questions = session.exec(select(Question).where(Question.section_id == section_id)).all()
-    if questions:
-        q_ids = [q.question_id for q in questions]
-        has_answers = session.exec(
-            select(Answer).where(Answer.question_id.in_(q_ids)).limit(1)
-        ).first()
-        if has_answers:
-            return JSONResponse(
-                {"error": "Cette section contient des questions ayant des réponses existantes."},
-                status_code=409,
-            )
-
     try:
-        session.delete(sec)
-        session.commit()
+        survey_templates.delete_section(session, section_id)
+    except survey_templates.TemplateError as refusal:
+        return _refused(
+            refusal, "Cette section contient des questions ayant des réponses existantes."
+        )
     except Exception:
-        session.rollback()
         return JSONResponse({"error": "Erreur lors de la suppression."}, status_code=500)
 
     return JSONResponse({"ok": True})
@@ -160,30 +137,22 @@ def create_question(
     if "admin" not in roles:
         return JSONResponse({"error": "Accès refusé."}, status_code=403)
 
-    sec = session.get(Section, section_id)
-    if not sec:
-        return JSONResponse({"error": "Section introuvable."}, status_code=404)
-    tpl = session.get(Template, sec.template_id)
-    if tpl and tpl.active:
-        return JSONResponse({"error": "Désactivez le template avant de le modifier."}, status_code=409)
-
-    q = Question(
-        section_id=section_id,
-        question_type=question_type or None,
-        language=language or None,
-        text_fr=text_fr or None,
-        text_en=text_en or None,
-        is_optional=bool(is_optional),
-    )
     try:
-        session.add(q)
-        session.commit()
-        session.refresh(q)
+        question_id = survey_templates.save_question(
+            session,
+            section_id=section_id,
+            question_type=question_type,
+            language=language,
+            text_fr=text_fr,
+            text_en=text_en,
+            is_optional=bool(is_optional),
+        )
+    except survey_templates.TemplateError as refusal:
+        return _refused(refusal)
     except Exception:
-        session.rollback()
         return JSONResponse({"error": "Erreur lors de la création."}, status_code=500)
 
-    return JSONResponse({"ok": True, "question_id": q.question_id})
+    return JSONResponse({"ok": True, "question_id": question_id})
 
 
 @router.put("/questions/{question_id}")
@@ -205,36 +174,21 @@ def update_question(
     if "admin" not in roles:
         return JSONResponse({"error": "Accès refusé."}, status_code=403)
 
-    q = session.get(Question, question_id)
-    if not q:
-        return JSONResponse({"error": "Question introuvable."}, status_code=404)
-
-    # Garde-fou : template parent doit être inactif
-    sec = session.get(Section, q.section_id)
-    tpl = session.get(Template, sec.template_id) if sec else None
-    if tpl and tpl.active:
-        return JSONResponse({"error": "Désactivez le template avant de le modifier."}, status_code=409)
-
-    # Garde-fou : question déjà répondue → non modifiable
-    in_use = session.exec(
-        select(Answer).where(Answer.question_id == question_id).limit(1)
-    ).first()
-    if in_use:
-        return JSONResponse(
-            {"error": "Cette question a des réponses existantes et ne peut pas être modifiée."},
-            status_code=409,
-        )
-
-    q.question_type = question_type or None
-    q.language = language or None
-    q.text_fr = text_fr or None
-    q.text_en = text_en or None
-    q.is_optional = bool(is_optional)
     try:
-        session.add(q)
-        session.commit()
+        survey_templates.save_question(
+            session,
+            edited_id=question_id,
+            question_type=question_type,
+            language=language,
+            text_fr=text_fr,
+            text_en=text_en,
+            is_optional=bool(is_optional),
+        )
+    except survey_templates.TemplateError as refusal:
+        return _refused(
+            refusal, "Cette question a des réponses existantes et ne peut pas être modifiée."
+        )
     except Exception:
-        session.rollback()
         return JSONResponse({"error": "Erreur lors de la mise à jour."}, status_code=500)
 
     return JSONResponse({"ok": True})
@@ -250,29 +204,13 @@ def delete_question(request: Request, question_id: int, session: SessionDep):
     if "admin" not in roles:
         return JSONResponse({"error": "Accès refusé."}, status_code=403)
 
-    q = session.get(Question, question_id)
-    if not q:
-        return JSONResponse({"error": "Question introuvable."}, status_code=404)
-
-    sec = session.get(Section, q.section_id)
-    tpl = session.get(Template, sec.template_id) if sec else None
-    if tpl and tpl.active:
-        return JSONResponse({"error": "Désactivez le template avant de le modifier."}, status_code=409)
-
-    in_use = session.exec(
-        select(Answer).where(Answer.question_id == question_id).limit(1)
-    ).first()
-    if in_use:
-        return JSONResponse(
-            {"error": "Cette question a des réponses existantes et ne peut pas être supprimée."},
-            status_code=409,
-        )
-
     try:
-        session.delete(q)
-        session.commit()
+        survey_templates.delete_question(session, question_id)
+    except survey_templates.TemplateError as refusal:
+        return _refused(
+            refusal, "Cette question a des réponses existantes et ne peut pas être supprimée."
+        )
     except Exception:
-        session.rollback()
         return JSONResponse({"error": "Erreur lors de la suppression."}, status_code=500)
 
     return JSONResponse({"ok": True})
