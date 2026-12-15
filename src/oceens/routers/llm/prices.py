@@ -17,15 +17,12 @@ Aucun tarif n'est deviné : un modèle sans ligne ici est signalé comme non
 chiffrable par `oceens.services.llm_costs`, jamais estimé.
 """
 
-from datetime import date
-
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from sqlmodel import select
 
+from oceens import llm_catalog
 from oceens.core.database import SessionDep
 from oceens.core.dependencies import templates
-from oceens.models import LLMModelPrice, LLMProvider
 from oceens.routers.llm._access import is_admin
 from oceens.services.llm_costs import format_amount, format_cost
 from oceens.core.settings_store import USD_TO_EUR_KEY, get_usd_to_eur, set_setting
@@ -33,12 +30,13 @@ from oceens.core.settings_store import USD_TO_EUR_KEY, get_usd_to_eur, set_setti
 backend_router = APIRouter(tags=["Backend"], prefix="/backend")
 
 
-def _providers_by_id(session):
-    """Fournisseurs indexés par identifiant, pour afficher leur nom."""
-    return {
-        provider.provider_id: provider
-        for provider in session.exec(select(LLMProvider)).all()
-    }
+# Le code d'erreur, lu par la page, de chaque refus du paquet llm_catalog.
+_REFUSALS = {
+    "reversed_range": "fourchette_inversee",
+    "unknown_provider": "fournisseur_introuvable",
+    "unknown_price": "introuvable",
+    "price_exists": "tarif_deja_defini",
+}
 
 
 @backend_router.get("/llm/prices", response_class=HTMLResponse)
@@ -47,34 +45,31 @@ def backend_prices(request: Request, session: SessionDep):
     if not is_admin(request, session):
         return RedirectResponse(url="/")
 
-    providers = _providers_by_id(session)
-    prices = session.exec(select(LLMModelPrice).order_by(LLMModelPrice.model)).all()
-
     rows = [
         {
-            "price": price,
+            "price": item.price,
             # Un tarif sans fournisseur s'applique à tous : le libellé doit le
             # dire, sinon la ligne paraît incomplète.
             "provider_name": (
-                providers[price.provider_id].name
-                if price.provider_id in providers
+                item.provider.name
+                if item.provider
                 else "Tous les fournisseurs"
             ),
             "flat_label": (
-                format_cost(price.flat_cost_min, price.flat_cost_max)
-                if price.flat_cost_max
+                format_cost(item.price.flat_cost_min, item.price.flat_cost_max)
+                if item.price.flat_cost_max
                 else "—"
             ),
-            "input_label": format_amount(price.input_price_per_mtok),
-            "output_label": format_amount(price.output_price_per_mtok),
+            "input_label": format_amount(item.price.input_price_per_mtok),
+            "output_label": format_amount(item.price.output_price_per_mtok),
         }
-        for price in prices
+        for item in llm_catalog.list_prices(session)
     ]
 
     return templates.TemplateResponse(request, "backend/llm/prices.html", {
         "request": request,
         "prices": rows,
-        "providers": list(providers.values()),
+        "providers": [item.provider for item in llm_catalog.list_providers(session)],
         "usd_to_eur": get_usd_to_eur(session),
     })
 
@@ -156,72 +151,33 @@ def save_price(
     amounts = {
         "flat_min": _parse_amount(flat_cost_min),
         "flat_max": _parse_amount(flat_cost_max),
-        "price_in": _parse_amount(input_price_per_mtok),
-        "price_out": _parse_amount(output_price_per_mtok),
+        "input_per_mtok": _parse_amount(input_price_per_mtok),
+        "output_per_mtok": _parse_amount(output_price_per_mtok),
     }
     if any(value is None for value in amounts.values()):
         return RedirectResponse(
             url="/backend/llm/prices?error=montant_invalide", status_code=303
         )
 
-    # Une borne haute inférieure à la borne basse produirait une fourchette
-    # inversée, donc des totaux incohérents. Un forfait exact se saisit avec
-    # une seule valeur : on aligne alors le max sur le min.
-    if not amounts["flat_max"]:
-        amounts["flat_max"] = amounts["flat_min"]
-    if amounts["flat_max"] < amounts["flat_min"]:
-        return RedirectResponse(
-            url="/backend/llm/prices?error=fourchette_inversee", status_code=303
+    try:
+        # Les montants d'abord : une fourchette inversée est refusée avant le reste.
+        price_amounts = llm_catalog.PriceAmounts(**amounts)
+        provider = int(provider_id) if provider_id.strip() else None
+        if provider is not None:
+            llm_catalog.get_provider(session, provider)  # refusé avant de lire price_id
+        llm_catalog.save_price(
+            session,
+            model=model,
+            amounts=price_amounts,
+            currency=currency,
+            provider_id=provider,
+            note=note.strip(),
+            price_id=int(price_id) if price_id.strip() else None,
         )
-
-    # Conversion unique à la saisie : tout ce qui est stocké est en euros.
-    conversion_note = ""
-    if currency.upper() == "USD":
-        rate = get_usd_to_eur(session)
-        amounts = {key: value * rate for key, value in amounts.items()}
-        conversion_note = f"converti de USD au taux {rate} le {date.today():%d/%m/%Y}"
-
-    provider = int(provider_id) if provider_id.strip() else None
-    if provider is not None and not session.get(LLMProvider, provider):
+    except llm_catalog.CatalogError as refusal:
         return RedirectResponse(
-            url="/backend/llm/prices?error=fournisseur_introuvable", status_code=303
+            url=f"/backend/llm/prices?error={_REFUSALS[refusal.reason]}", status_code=303
         )
-
-    if price_id.strip():
-        row = session.get(LLMModelPrice, int(price_id))
-        if not row:
-            return RedirectResponse(
-                url="/backend/llm/prices?error=introuvable", status_code=303
-            )
-    else:
-        # Refuser un doublon : deux tarifs pour le même couple rendraient le
-        # coût dépendant de l'ordre de lecture, donc non reproductible.
-        existing = session.exec(
-            select(LLMModelPrice).where(
-                LLMModelPrice.model == model,
-                LLMModelPrice.provider_id == provider,
-            )
-        ).first()
-        if existing:
-            return RedirectResponse(
-                url="/backend/llm/prices?error=tarif_deja_defini", status_code=303
-            )
-        row = LLMModelPrice()
-
-    row.model = model
-    row.provider_id = provider
-    row.flat_cost_min = amounts["flat_min"]
-    row.flat_cost_max = amounts["flat_max"]
-    row.input_price_per_mtok = amounts["price_in"]
-    row.output_price_per_mtok = amounts["price_out"]
-
-    note = note.strip()
-    # La trace de conversion est conservée : sans elle, impossible de savoir
-    # plus tard si un montant en base a été converti, et à quel taux.
-    row.note = " — ".join(part for part in (note, conversion_note) if part) or None
-
-    session.add(row)
-    session.commit()
 
     return RedirectResponse(url="/backend/llm/prices?success=enregistre", status_code=303)
 
@@ -237,9 +193,6 @@ def delete_price(request: Request, price_id: int, session: SessionDep):
     if not is_admin(request, session):
         return RedirectResponse(url="/", status_code=403)
 
-    row = session.get(LLMModelPrice, price_id)
-    if row:
-        session.delete(row)
-        session.commit()
+    llm_catalog.delete_price(session, price_id)
 
     return RedirectResponse(url="/backend/llm/prices?success=supprime", status_code=303)

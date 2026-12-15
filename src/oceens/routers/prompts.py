@@ -3,9 +3,8 @@
 from typing import Optional
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
-from sqlmodel import delete, select
+from oceens import llm_catalog
 from oceens.core.database import SessionDep
-from oceens.models import LLMProvider, Prompt, Summary, Survey
 from oceens.core.dependencies import templates
 from oceens.core.security import signed_in_user
 
@@ -17,6 +16,23 @@ backend_router = APIRouter(tags=["Backend"], prefix="/backend")
 #   1. signed_in_user → connecté, et avec quels rôles ?
 #   2. l'utilisateur est-il "admin" ?
 #   3. sinon redirection vers l'accueil.
+
+# Le texte de chaque refus du paquet llm_catalog, pour les pages et les formulaires.
+_REFUSALS = {
+    "unknown_prompt": "Prompt+introuvable.",
+    "prompt_in_use": "Ce+prompt+est+utilisé+par+des+synthèses+existantes+et+ne+peut+pas+être+modifié.",
+}
+
+
+def _refused(refusal: llm_catalog.CatalogError, status_code: int = 303) -> RedirectResponse:
+    return RedirectResponse(
+        url=f"/backend/prompts?error={_REFUSALS[refusal.reason]}", status_code=status_code
+    )
+
+
+def _active_providers(session) -> list:
+    """Fournisseurs actifs proposés dans le <select> du formulaire."""
+    return [item.provider for item in llm_catalog.list_providers(session, active_only=True)]
 
 
 # ┌─ Pages : Gestion des prompts (admin only) ──────────────────────────┐
@@ -30,35 +46,16 @@ def backend_prompts(request: Request, session: SessionDep):
     if "admin" not in roles:
         return RedirectResponse(url="/")
 
-    prompts = session.exec(select(Prompt).order_by(Prompt.prompt_id)).all()
-
-    # Pour chaque prompt, liste des sondages distincts qui ont des synthèses utilisant ce prompt
-    # (sert à afficher où le prompt est utilisé et à bloquer sa modification)
-    prompt_surveys: dict = {}
-    if prompts:
-        rows = session.exec(
-            select(Summary.prompt_id, Survey.program, Survey.school_year, Survey.semester)
-            .join(Survey, Summary.survey_id == Survey.survey_id)
-            .where(Summary.prompt_id.in_([p.prompt_id for p in prompts]))
-            .distinct()
-        ).all()
-        for row in rows:
-            pid = row[0]
-            if pid not in prompt_surveys:
-                prompt_surveys[pid] = []
-            prompt_surveys[pid].append({
-                "program": row[1],
-                "school_year": row[2],
-                "semester": row[3],
-            })
+    prompts = llm_catalog.list_prompts(session)
 
     return templates.TemplateResponse(
         request=request,
         name="backend/prompts.html",
         context={
             "user": user,
-            "prompts": prompts,
-            "prompt_surveys": prompt_surveys,
+            "prompts": [item.prompt for item in prompts],
+            # Sert à afficher où le prompt est utilisé et à bloquer sa modification
+            "prompt_surveys": {item.prompt.prompt_id: item.surveys for item in prompts if item.surveys},
             "success": request.query_params.get("success"),
             "error": request.query_params.get("error"),
         },
@@ -75,17 +72,10 @@ def backend_prompt_new(request: Request, session: SessionDep):
     if "admin" not in roles:
         return RedirectResponse(url="/")
 
-    # Fournisseurs actifs proposés dans le <select> du formulaire
-    providers = session.exec(
-        select(LLMProvider)
-        .where(LLMProvider.is_active == True)
-        .order_by(LLMProvider.name)
-    ).all()
-
     return templates.TemplateResponse(
         request=request,
         name="backend/prompt_form.html",
-        context={"user": user, "prompt": None, "providers": providers},
+        context={"user": user, "prompt": None, "providers": _active_providers(session)},
     )
 
 
@@ -103,31 +93,15 @@ def backend_prompt_edit(request: Request, prompt_id: int, session: SessionDep):
     if "admin" not in roles:
         return RedirectResponse(url="/")
 
-    prompt = session.get(Prompt, prompt_id)
-    if not prompt:
-        return RedirectResponse(url="/backend/prompts?error=Prompt+introuvable.", status_code=303)
-
-    # Verrou : refuser l'édition si au moins une synthèse utilise ce prompt
-    in_use = session.exec(
-        select(Summary).where(Summary.prompt_id == prompt_id).limit(1)
-    ).first()
-    if in_use:
-        return RedirectResponse(
-            url="/backend/prompts?error=Ce+prompt+est+utilisé+par+des+synthèses+existantes+et+ne+peut+pas+être+modifié.",
-            status_code=303,
-        )
-
-    # Fournisseurs actifs proposés dans le <select> du formulaire
-    providers = session.exec(
-        select(LLMProvider)
-        .where(LLMProvider.is_active == True)
-        .order_by(LLMProvider.name)
-    ).all()
+    try:
+        prompt = llm_catalog.get_prompt(session, prompt_id)
+    except llm_catalog.CatalogError as refusal:
+        return _refused(refusal)
 
     return templates.TemplateResponse(
         request=request,
         name="backend/prompt_form.html",
-        context={"user": user, "prompt": prompt, "providers": providers},
+        context={"user": user, "prompt": prompt, "providers": _active_providers(session)},
     )
 
 # └────────────────────────────────────────────────────────────────────┘
@@ -165,17 +139,15 @@ def create_prompt(
     if "admin" not in roles:
         return RedirectResponse(url="/", status_code=303)
 
-    prompt = Prompt(
-        description=description or None,
-        model=model or None,
-        prompt_text=prompt_text or None,
-        provider_id=_parse_provider_id(provider_id),
-    )
     try:
-        session.add(prompt)
-        session.commit()
-    except Exception as e:
-        session.rollback()
+        llm_catalog.save_prompt(
+            session,
+            description=description,
+            model=model,
+            prompt_text=prompt_text,
+            provider_id=_parse_provider_id(provider_id),
+        )
+    except Exception:
         return RedirectResponse(
             url=f"/backend/prompts/new?error=Erreur+lors+de+la+création.",
             status_code=303,
@@ -202,33 +174,18 @@ def update_prompt(
     if "admin" not in roles:
         return RedirectResponse(url="/", status_code=303)
 
-    prompt = session.get(Prompt, prompt_id)
-    if not prompt:
-        return RedirectResponse(
-            url="/backend/prompts?error=Prompt+introuvable.", status_code=303
-        )
-
-
-    in_use = session.exec(
-        select(Summary).where(Summary.prompt_id == prompt_id).limit(1)
-    ).first()
-
-    if in_use:
-        return RedirectResponse(
-            url="/backend/prompts?error=Ce+prompt+est+utilisé+par+des+synthèses+existantes+et+ne+peut+pas+être+modifié.",
-            status_code=409,
-        )
-
-    prompt.description = description or None
-    prompt.model = model or None
-    prompt.prompt_text = prompt_text or None
-    prompt.provider_id = _parse_provider_id(provider_id)
-
     try:
-        session.add(prompt)
-        session.commit()
-    except Exception as e:
-        session.rollback()
+        llm_catalog.save_prompt(
+            session,
+            prompt_id=prompt_id,
+            description=description,
+            model=model,
+            prompt_text=prompt_text,
+            provider_id=_parse_provider_id(provider_id),
+        )
+    except llm_catalog.CatalogError as refusal:
+        return _refused(refusal, 409 if refusal.reason == "prompt_in_use" else 303)
+    except Exception:
         return RedirectResponse(
             url=f"/backend/prompts/{prompt_id}/edit?error=Erreur+lors+de+la+mise+à+jour.",
             status_code=303,
@@ -247,24 +204,16 @@ def delete_prompt(request: Request, prompt_id: int, session: SessionDep):
     if "admin" not in roles:
         return JSONResponse({"error": "Accès refusé."}, status_code=403)
 
-    prompt = session.get(Prompt, prompt_id)
-    if not prompt:
-        return JSONResponse({"error": "Prompt introuvable."}, status_code=404)
-
-    in_use = session.exec(
-        select(Summary).where(Summary.prompt_id == prompt_id).limit(1)
-    ).first()
-    if in_use:
+    try:
+        llm_catalog.delete_prompt(session, prompt_id)
+    except llm_catalog.CatalogError as refusal:
+        if refusal.reason == "unknown_prompt":
+            return JSONResponse({"error": "Prompt introuvable."}, status_code=404)
         return JSONResponse(
             {"error": "Ce prompt est utilisé par des synthèses existantes et ne peut pas être supprimé."},
             status_code=409,
         )
-
-    try:
-        session.delete(prompt)
-        session.commit()
     except Exception:
-        session.rollback()
         return JSONResponse({"error": "Erreur lors de la suppression."}, status_code=500)
 
     return JSONResponse({"ok": True})

@@ -3,9 +3,8 @@
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from requests.exceptions import RequestException
-from sqlmodel import func, select
+from oceens import llm_catalog
 from oceens.core.database import SessionDep
-from oceens.models import LLMProvider, Prompt
 from oceens.core.dependencies import logger, templates
 from oceens.core.security import signed_in_user
 from oceens.llm import (
@@ -13,7 +12,6 @@ from oceens.llm import (
     ERROR_QUOTA,
     LLMConfigError,
     has_api_key,
-    is_allowed_api_key_env,
     list_models,
     ping_generation,
 )
@@ -40,30 +38,17 @@ def backend_providers(request: Request, session: SessionDep):
     if "admin" not in roles:
         return RedirectResponse(url="/")
 
-    # 3. Charger tous les fournisseurs depuis la base, triÃ©s par ID
-    providers = session.exec(select(LLMProvider).order_by(LLMProvider.provider_id)).all()
+    # 3. Chaque fournisseur, avec ce que la page affiche en plus
+    provider_data = [
+        {
+            "provider": item.provider,
+            "key_present": has_api_key(item.provider),
+            "prompt_count": item.prompt_count,
+        }
+        for item in llm_catalog.list_providers(session)
+    ]
 
-    # 4. Pour chaque fournisseur, enrichir les donnÃ©es avec info utiles
-    provider_data = []
-    for provider in providers:
-        key_present = has_api_key(provider)
-
-        # Compter combien de prompts utilisent ce fournisseur
-        # Utile pour empÃªcher la suppression si le fournisseur est rÃ©fÃ©rencÃ©
-        prompt_count = session.exec(
-            select(func.count(Prompt.prompt_id)).where(
-                Prompt.provider_id == provider.provider_id
-            )
-        ).first() or 0
-
-        # CrÃ©er un dict avec les infos enrichies pour le template
-        provider_data.append({
-            "provider": provider,  # L'objet fournisseur complet
-            "key_present": key_present,  # BoolÃ©en: clÃ© prÃ©sente ou pas
-            "prompt_count": prompt_count,  # Nombre: combien de prompts l'utilisent
-        })
-
-    # 5. Renvoyer le template HTML avec les donnÃ©es
+    # 4. Renvoyer le template HTML avec les donnÃ©es
     return templates.TemplateResponse(request, "backend/llm/providers.html", {
         "request": request,
         "providers": provider_data,
@@ -92,6 +77,18 @@ REFUSED_KEY_NAME = (
 )
 
 
+def _refused_form(
+    request: Request, provider, refusal: llm_catalog.CatalogError, name_taken: str
+) -> HTMLResponse:
+    """Le formulaire, avec le texte du refus (400)."""
+    errors = {"refused_key_name": REFUSED_KEY_NAME, "name_taken": name_taken}
+    return templates.TemplateResponse(request, "backend/llm/provider_form.html", {
+        "request": request,
+        "provider": provider,
+        "error": errors[refusal.reason],
+    }, status_code=400)
+
+
 @backend_router.post("/providers/create")
 def create_provider(
     request: Request,
@@ -107,10 +104,8 @@ def create_provider(
 
     Ã‰tapes:
     1. VÃ©rifier que l'utilisateur est auth et admin
-    2. Valider api_key_env contre la whitelist de sÃ©curitÃ©
-    3. VÃ©rifier que le nom est unique
-    4. CrÃ©er l'objet et l'enregistrer en base
-    5. Rediriger vers la liste avec message de succÃ¨s
+    2. Enregistrer, ou renvoyer le formulaire avec le texte du refus
+    3. Rediriger vers la liste avec message de succÃ¨s
     """
     # 1. AUTHENTIFICATION
     user, roles = signed_in_user(request, session)
@@ -121,44 +116,21 @@ def create_provider(
     if "admin" not in roles:
         return RedirectResponse(url="/", status_code=403)
 
-    # 2. VALIDATION - api_key_env
-    if not is_allowed_api_key_env(api_key_env):
-        # Si validation Ã©choue, renvoyer le formulaire avec le message d'erreur
-        return templates.TemplateResponse(request, "backend/llm/provider_form.html", {
-            "request": request,
-            "provider": None,
-            "error": REFUSED_KEY_NAME,
-        }, status_code=400)  # 400 = Bad Request
+    # 2. VALIDATION ET ENREGISTREMENT
+    try:
+        llm_catalog.save_provider(
+            session,
+            name=name,
+            api_type=api_type,
+            base_url=base_url,
+            api_key_env=api_key_env,
+            default_model=default_model,
+            is_active=is_active,
+        )
+    except llm_catalog.CatalogError as refusal:
+        return _refused_form(request, None, refusal, f"Un fournisseur nommÃ© '{name}' existe dÃ©jÃ ")
 
-    # 3. VALIDATION - UnicitÃ© du nom
-    # VÃ©rifier qu'aucun autre fournisseur n'a ce nom
-    existing = session.exec(
-        select(LLMProvider).where(LLMProvider.name == name)
-    ).first()
-    if existing:
-        # Si le nom existe dÃ©jÃ , refuser la crÃ©ation
-        return templates.TemplateResponse(request, "backend/llm/provider_form.html", {
-            "request": request,
-            "provider": None,
-            "error": f"Un fournisseur nommÃ© '{name}' existe dÃ©jÃ ",
-        }, status_code=400)
-
-    # 4. CRÃ‰ATION
-    # CrÃ©er l'objet LLMProvider avec les donnÃ©es du formulaire
-    provider = LLMProvider(
-        name=name,
-        api_type=api_type,
-        base_url=base_url.rstrip("/"),  # Normalisation: enlever le / Ã  la fin
-        api_key_env=api_key_env,
-        # Si default_model est vide, le mettre Ã  None (pas une chaÃ®ne vide)
-        default_model=default_model if default_model else None,
-        is_active=is_active,
-    )
-    # Ajouter Ã  la session et valider
-    session.add(provider)
-    session.commit()  # Persister en base
-
-    # 5. REDIRECTION
+    # 3. REDIRECTION
     # Redirection 303 (See Other) vers la liste avec paramÃ¨tre de succÃ¨s
     # Le paramÃ¨tre ?success=created permet au template d'afficher un message
     return RedirectResponse(url="/backend/providers?success=created", status_code=303)
@@ -180,8 +152,9 @@ def backend_provider_edit(request: Request, provider_id: int, session: SessionDe
         return RedirectResponse(url="/")
 
     # 2. Charger le fournisseur ; introuvable â†’ retour Ã  la liste avec erreur
-    provider = session.get(LLMProvider, provider_id)
-    if not provider:
+    try:
+        provider = llm_catalog.get_provider(session, provider_id)
+    except llm_catalog.CatalogError:
         return RedirectResponse(
             url="/backend/providers?error=introuvable", status_code=303
         )
@@ -210,10 +183,8 @@ def update_provider(
     Ã‰tapes:
     1. VÃ©rifier que l'utilisateur est auth et admin
     2. Charger le fournisseur Ã  modifier
-    3. Valider api_key_env contre la whitelist de sÃ©curitÃ©
-    4. VÃ©rifier que le nom reste unique (hors ce fournisseur)
-    5. Appliquer les modifications et sauvegarder
-    6. Rediriger vers la liste avec message de succÃ¨s
+    3. Enregistrer, ou renvoyer le formulaire avec le texte du refus
+    4. Rediriger vers la liste avec message de succÃ¨s
     """
     # 1. AUTHENTIFICATION
     user, roles = signed_in_user(request, session)
@@ -225,46 +196,29 @@ def update_provider(
         return RedirectResponse(url="/", status_code=403)
 
     # 2. Charger le fournisseur Ã  modifier
-    provider = session.get(LLMProvider, provider_id)
-    if not provider:
+    try:
+        provider = llm_catalog.get_provider(session, provider_id)
+    except llm_catalog.CatalogError:
         return RedirectResponse(
             url="/backend/providers?error=introuvable", status_code=303
         )
 
-    # 3. VALIDATION - api_key_env (mÃªme rÃ¨gle que la crÃ©ation)
-    if not is_allowed_api_key_env(api_key_env):
-        return templates.TemplateResponse(request, "backend/llm/provider_form.html", {
-            "request": request,
-            "provider": provider,
-            "error": REFUSED_KEY_NAME,
-        }, status_code=400)  # 400 = Bad Request
-
-    # 4. VALIDATION - UnicitÃ© du nom, en excluant CE fournisseur
-    #    (sinon on se bloquerait soi-mÃªme en gardant le mÃªme nom)
-    existing = session.exec(
-        select(LLMProvider).where(
-            LLMProvider.name == name,
-            LLMProvider.provider_id != provider_id,
+    # 3. VALIDATION ET ENREGISTREMENT
+    try:
+        llm_catalog.save_provider(
+            session,
+            provider_id=provider_id,
+            name=name,
+            api_type=api_type,
+            base_url=base_url,
+            api_key_env=api_key_env,
+            default_model=default_model,
+            is_active=is_active,
         )
-    ).first()
-    if existing:
-        return templates.TemplateResponse(request, "backend/llm/provider_form.html", {
-            "request": request,
-            "provider": provider,
-            "error": f"Un autre fournisseur nommÃ© '{name}' existe dÃ©jÃ ",
-        }, status_code=400)
+    except llm_catalog.CatalogError as refusal:
+        return _refused_form(request, provider, refusal, f"Un autre fournisseur nommÃ© '{name}' existe dÃ©jÃ ")
 
-    # 5. MISE Ã€ JOUR des champs
-    provider.name = name
-    provider.api_type = api_type
-    provider.base_url = base_url.rstrip("/")  # Normalisation: enlever le / final
-    provider.api_key_env = api_key_env
-    provider.default_model = default_model if default_model else None
-    provider.is_active = is_active
-    session.add(provider)
-    session.commit()  # Persister les modifications
-
-    # 6. REDIRECTION vers la liste avec message de succÃ¨s
+    # 4. REDIRECTION vers la liste avec message de succÃ¨s
     return RedirectResponse(url="/backend/providers?success=updated", status_code=303)
 
 
@@ -284,27 +238,14 @@ def delete_provider(request: Request, provider_id: int, session: SessionDep):
     if "admin" not in roles:
         return RedirectResponse(url="/", status_code=403)
 
-    # 2. Charger le fournisseur ; introuvable â†’ retour liste avec erreur
-    provider = session.get(LLMProvider, provider_id)
-    if not provider:
-        return RedirectResponse(
-            url="/backend/providers?error=introuvable", status_code=303
-        )
+    # 2. SUPPRESSION
+    try:
+        llm_catalog.delete_provider(session, provider_id)
+    except llm_catalog.CatalogError as refusal:
+        error = "introuvable" if refusal.reason == "unknown_provider" else "utilise_par_prompt"
+        return RedirectResponse(url=f"/backend/providers?error={error}", status_code=303)
 
-    # 3. VERROU : refuser si au moins un prompt utilise ce fournisseur
-    in_use = session.exec(
-        select(Prompt).where(Prompt.provider_id == provider_id).limit(1)
-    ).first()
-    if in_use:
-        return RedirectResponse(
-            url="/backend/providers?error=utilise_par_prompt", status_code=303
-        )
-
-    # 4. SUPPRESSION
-    session.delete(provider)
-    session.commit()
-
-    # 5. REDIRECTION vers la liste avec message de succÃ¨s
+    # 3. REDIRECTION vers la liste avec message de succÃ¨s
     return RedirectResponse(url="/backend/providers?success=deleted", status_code=303)
 
 
@@ -333,8 +274,9 @@ def test_provider(request: Request, provider_id: int, session: SessionDep):
         return JSONResponse({"ok": False, "error": "AccÃ¨s refusÃ©."}, status_code=403)
 
     # 2. Charger le fournisseur
-    provider = session.get(LLMProvider, provider_id)
-    if not provider:
+    try:
+        provider = llm_catalog.get_provider(session, provider_id)
+    except llm_catalog.CatalogError:
         return JSONResponse({"ok": False, "error": "Fournisseur introuvable."}, status_code=404)
 
     # 3. Tenter de lister les modÃ¨les (test de connexion en lecture)

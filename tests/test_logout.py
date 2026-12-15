@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import Request
 
+from oceens import llm_catalog
 from oceens.core import auth
 from tests.seeded_app import ADMIN, Client, seeded_database, sign_in
 
@@ -33,6 +34,22 @@ def test_a_copy_of_the_cookie_is_worth_nothing_after_the_logout():
 
     assert not is_signed_in(with_cookie(copy))
     assert is_signed_in(elsewhere)
+
+
+def test_a_request_still_running_does_not_undo_the_logout(monkeypatch):
+    client = sign_in(ADMIN)
+    cookie = client.cookies["session"]
+    list_prompts = llm_catalog.list_prompts
+
+    def logout_meanwhile(session):
+        with_cookie(cookie).get("/logout")
+        return list_prompts(session)
+
+    monkeypatch.setattr(llm_catalog, "list_prompts", logout_meanwhile)
+    assert client.get("/backend/prompts").status_code == 200
+
+    assert "session" not in client.cookies
+    assert not is_signed_in(with_cookie(cookie))
 
 
 def test_an_entra_session_ends_at_the_logout_too(monkeypatch):
