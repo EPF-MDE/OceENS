@@ -2,7 +2,7 @@ from dataclasses import dataclass
 
 from sqlmodel import Session, select
 
-from oceens.models import Program, Respondent, Survey, User
+from oceens.models import Program, Respondent, Survey, SurveyStatus, User
 
 
 @dataclass(frozen=True)
@@ -38,11 +38,11 @@ def student_surveys(session: Session, email: str) -> StudentSurveys:
                 "campus": campus,
                 "semester": semester,
                 "school_year": school_year,
-                "is_closed": status != 1,
-                "is_draft": status == 3,
+                "is_closed": status != SurveyStatus.OPEN,
+                "is_draft": status == SurveyStatus.DRAFT,
                 "is_answered": answered_on is not None,
             }
         )
-        if answered_on is None and status != 0:
+        if answered_on is None and status != SurveyStatus.CLOSED:
             all_answered_or_closed = False
     return StudentSurveys(surveys, all_answered_or_closed)

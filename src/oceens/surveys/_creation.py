@@ -4,9 +4,8 @@ from dataclasses import dataclass
 from sqlmodel import Session, delete, select
 
 from oceens.core.teacher_names import stored_teacher_name
-from oceens.models import Module, Respondent, Submission, Survey, User
+from oceens.models import Module, Respondent, Submission, Survey, SurveyStatus, User
 from oceens.surveys._errors import SurveyError
-from oceens.surveys._survey import CLOSED, DRAFT
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -57,7 +56,7 @@ def create_survey(session: Session, new: NewSurvey) -> CreatedSurvey:
                 program=new.program,
                 semester=new.semester,
                 school_year=new.school_year,
-                status=DRAFT if new.draft else CLOSED,
+                status=SurveyStatus.DRAFT if new.draft else SurveyStatus.CLOSED,
             )
             session.add(survey)
             if equivalent is not None:
@@ -94,7 +93,7 @@ def create_survey(session: Session, new: NewSurvey) -> CreatedSurvey:
 
 def _is_replaceable(session: Session, survey: Survey) -> bool:
     submissions = select(Submission.submission_id).where(Submission.survey_id == survey.survey_id).limit(1)
-    return survey.status == DRAFT and session.exec(submissions).first() is None
+    return survey.status == SurveyStatus.DRAFT and session.exec(submissions).first() is None
 
 
 def _invite(session: Session, survey_id: int, emails: list[str]) -> CreatedSurvey:

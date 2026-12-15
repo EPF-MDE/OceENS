@@ -3,6 +3,9 @@ from typing import Optional
 from sqlalchemy import Column, Float, ForeignKey, Integer, String, Text
 from sqlmodel import Field, SQLModel
 
+SUMMARY_WAITING = 0
+
+
 class Summary(SQLModel, table=True):
     __tablename__ = "summaries"
 

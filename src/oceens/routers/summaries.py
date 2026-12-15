@@ -3,7 +3,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel
 from sqlmodel import delete, insert, select
 from oceens.core.database import SessionDep
-from oceens.models import Answer, Question, Submission, Summary
+from oceens.models import SUMMARY_WAITING, Answer, Question, Submission, Summary, SurveyStatus
 from oceens.core.dependencies import logger
 from oceens.core import check_survey_access_and_status
 from oceens.core.security import get_role_scopes, require_roles
@@ -40,12 +40,12 @@ def generate_summaries(request: Request, survey_id: int, request_data: SummaryRe
             content={"error": error_or_warning["error"]},
             status_code=error_or_warning["status_code"],
         )
-    if survey.status == 2:
+    if survey.status == SurveyStatus.GENERATING:
         return JSONResponse(
             content={"error": "Le sondage est déjà en cours de génération."},
             status_code=409,
         )
-    if survey.status != 0:
+    if survey.status != SurveyStatus.CLOSED:
         return JSONResponse(
             content={"error": "Le sondage n'est pas fermé."},
             status_code=409,
@@ -57,7 +57,7 @@ def generate_summaries(request: Request, survey_id: int, request_data: SummaryRe
     try:
         prompt_id = request_data.prompt_id
 
-        survey.status=2
+        survey.status = SurveyStatus.GENERATING
         session.add(survey)
 
         answers = session.exec(select(Answer.module_id,Answer.teacher,Answer.question_id)
@@ -74,7 +74,7 @@ def generate_summaries(request: Request, survey_id: int, request_data: SummaryRe
                 status_code=409,
             )
 
-        rows_to_insert = [{"survey_id":survey_id, "module_id":a[0], "teacher":a[1], "question_id":a[2], "prompt_id":prompt_id, "http_status":0, "summary_text":None, "metadata_text":None} for a in answers]
+        rows_to_insert = [{"survey_id":survey_id, "module_id":a[0], "teacher":a[1], "question_id":a[2], "prompt_id":prompt_id, "http_status":SUMMARY_WAITING, "summary_text":None, "metadata_text":None} for a in answers]
         logger.info("Résumés à insérer : %s", rows_to_insert)
 
         session.exec(insert(Summary),params=rows_to_insert)
@@ -117,7 +117,7 @@ def destroy_summaries(request: Request, survey_id: int, session: SessionDep):
     logger.info("DESTROY")
 
     try:
-        survey.status=0
+        survey.status = SurveyStatus.CLOSED
         session.add(survey)
 
         session.exec(delete(Summary)

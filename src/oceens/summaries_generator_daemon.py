@@ -12,7 +12,7 @@ from sqlmodel import Session, select
 from oceens import production_signals
 from oceens.core.auth import read_sign_in_settings
 from oceens.core.database import engine
-from oceens.models import Answer, LLMProvider, Prompt, Submission, Summary
+from oceens.models import SUMMARY_WAITING, Answer, LLMProvider, Prompt, Submission, Summary
 from oceens.llm import (
     LLMConfigError,
     ask_model,
@@ -288,7 +288,7 @@ def run(signals):
     while True:
         with Session(engine) as session:
             summary_row = session.exec(
-                select(Summary).where(Summary.http_status == 0)
+                select(Summary).where(Summary.http_status == SUMMARY_WAITING)
             ).first()
 
             if not summary_row:

@@ -8,6 +8,7 @@ from oceens.core.auth import get_current_user
 from oceens.core.database import SessionDep
 from oceens import questionnaires, surveys
 from oceens.core.dependencies import logger, templates
+from oceens.models import SurveyStatus
 from oceens.core import check_survey_access_and_status
 from oceens.core.roles import is_admin
 from oceens.core.security import can_manage_survey, get_results_program_codes, get_role_scopes, require_roles
@@ -266,7 +267,7 @@ def update_survey_status(
         JSONResponse(content={"error": "Accès refusé."}, status_code=403),
     )
 
-    if status not in (0, 1):
+    if status not in (SurveyStatus.CLOSED, SurveyStatus.OPEN):
         return JSONResponse(
             content={"error": "Statut invalide."},
             status_code=400,
@@ -292,7 +293,7 @@ def update_survey_status(
             status_code=403,
         )
 
-    surveys.set_status(session, survey_id, opened=status == 1)
+    surveys.set_status(session, survey_id, opened=status == SurveyStatus.OPEN)
 
     return RedirectResponse(
         url=request.headers.get("referer","/").split('?')[0],

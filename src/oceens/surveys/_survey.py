@@ -1,11 +1,7 @@
 from sqlmodel import Session
 
-from oceens.models import Survey
+from oceens.models import Survey, SurveyStatus
 from oceens.surveys._errors import SurveyError
-
-CLOSED = 0
-OPEN = 1
-DRAFT = 3
 
 
 def get_survey(session: Session, survey_id: int) -> Survey:
@@ -18,7 +14,7 @@ def get_survey(session: Session, survey_id: int) -> Survey:
 def set_status(session: Session, survey_id: int, *, opened: bool) -> None:
     survey = get_survey(session, survey_id)
     try:
-        survey.status = OPEN if opened else CLOSED
+        survey.status = SurveyStatus.OPEN if opened else SurveyStatus.CLOSED
         session.add(survey)
         session.commit()
     except Exception:

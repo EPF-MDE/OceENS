@@ -6,7 +6,9 @@ from sqlmodel import Session, select
 
 from oceens.core.database import engine
 from oceens.core.teacher_names import stored_teacher_name
-from oceens.models import Answer, Module, Option, Program, Question, Section, Submission, Survey
+from oceens.models import (
+    Answer, Module, Option, Program, Question, Section, Submission, Survey, SurveyStatus,
+)
 
 TEMPLATE_ID = 1
 USAGE = "SYLLABUS_FILE FORMS_FILE PROGRAM SEMESTER SCHOOL_YEAR"
@@ -140,7 +142,8 @@ def create_survey(session, program, semester, school_year):
             f"Un sondage existe déjà pour la même formation/même semestre/même année.\nid:{survey.survey_id}"
         )
     survey = Survey(
-        template_id=TEMPLATE_ID, program=program, semester=semester, school_year=school_year, status=0
+        template_id=TEMPLATE_ID, program=program, semester=semester, school_year=school_year,
+        status=SurveyStatus.CLOSED,
     )
     session.add(survey)
     session.flush()

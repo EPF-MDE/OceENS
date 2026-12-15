@@ -16,6 +16,7 @@ from oceens.models import (
     Stat,
     Submission,
     Survey,
+    SurveyStatus,
     Summary,
     StatValue,
 )
@@ -352,7 +353,7 @@ def get_visualisation_context(survey_id: int) -> Optional[Dict[str, Any]]:
         context["sections"] = sections
         context["recommendation"] = _describe_recommendation(sections)
 
-        if survey.status != 1:
+        if survey.status != SurveyStatus.OPEN:
             _calculate_survey_stats(
                 sections, context["submissions_count"], session, names_by_type, survey_id
             )

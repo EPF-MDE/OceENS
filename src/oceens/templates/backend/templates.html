@@ -475,8 +475,8 @@
                                 <td>{{ sv.school_year or "—" }}</td>
                                 <td>{{ sv.semester or "—" }}</td>
                                 <td>
-                                    {% if sv.status == 1 %}<span style="color:#065f46;font-weight:600;">Ouvert</span>
-                                    {% elif sv.status == 2 %}<span style="color:#92400e;font-weight:600;">Synthèse en cours</span>
+                                    {% if sv.status == SurveyStatus.OPEN %}<span style="color:#065f46;font-weight:600;">Ouvert</span>
+                                    {% elif sv.status == SurveyStatus.GENERATING %}<span style="color:#92400e;font-weight:600;">Synthèse en cours</span>
                                     {% else %}<span style="color:#7f8fa6;">Fermé</span>{% endif %}
                                 </td>
                             </tr>

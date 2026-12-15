@@ -4,7 +4,9 @@ from sqlmodel import Session, case, func, select
 
 from oceens.dashboards._filters import SurveyFilters, available_programs, filter_surveys
 from oceens.dashboards._stats import get_avg_stats, get_stats_by_survey
-from oceens.models import Program, Prompt, Respondent, Submission, Summary, Survey
+from oceens.models import (
+    SUMMARY_WAITING, Program, Prompt, Respondent, Submission, Summary, Survey, SurveyStatus,
+)
 
 
 @dataclass(frozen=True)
@@ -93,9 +95,9 @@ def _surveys_in_scope(
                 "campus": program.campus if program else missing_campus,
                 "semester": survey.semester,
                 "school_year": survey.school_year,
-                "is_closed": survey.status != 1,
-                "is_draft": survey.status == 3,
-                "is_generating": survey.status == 2,
+                "is_closed": survey.status != SurveyStatus.OPEN,
+                "is_draft": survey.status == SurveyStatus.DRAFT,
+                "is_generating": survey.status == SurveyStatus.GENERATING,
                 "respondents_count": respondents_count,
                 "answers_count": answers_count,
                 "submissions_count": submissions_count.get(survey.survey_id, 0),
@@ -105,7 +107,7 @@ def _surveys_in_scope(
 
 
 def _summaries_progress(session: Session) -> dict[int, dict]:
-    failed = case((Summary.http_status == 0, 0), (Summary.http_status == 200, 0), else_=1)
+    failed = case((Summary.http_status == SUMMARY_WAITING, 0), (Summary.http_status == 200, 0), else_=1)
     rows = session.exec(
         select(
             Summary.survey_id,
