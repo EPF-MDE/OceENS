@@ -47,6 +47,7 @@ dev = [
     "pytest~=8.4",              # Lance les tests de tests/
     "httpx2~=2.18",             # Requis par le TestClient de Starlette (tests/test_role_guard.py)
     "ruff>=0.1.0",              # Lint et formatage
+    "tach~=0.35.0",             # Vérifie les frontières entre paquets (voir tach.toml)
 ]
 
 [tool.pytest.ini_options]

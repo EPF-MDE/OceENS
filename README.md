@@ -432,6 +432,8 @@ Avant de proposer un changement :
 
 ```bash
 uv run pytest
+uv run tach check
+uv run python scripts/check_cycles.py
 git diff --check
 ```
 
