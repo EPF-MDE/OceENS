@@ -11,7 +11,6 @@ logger = logging.getLogger("uvicorn.error")
 
 
 DEFAULT_TIMEOUT = 120
-DEFAULT_SEED = 42
 
 
 PING_PROMPT = "ping"
@@ -65,12 +64,11 @@ def ask_model(
     prompt,
     session=None,
     timeout=DEFAULT_TIMEOUT,
-    seed=DEFAULT_SEED,
     max_tokens=None,
 ):
     check_api_type(provider)
     return _ADAPTERS[provider.api_type](
-        provider, model, prompt, session, timeout, seed, max_tokens
+        provider, model, prompt, session, timeout, max_tokens
     )
 
 

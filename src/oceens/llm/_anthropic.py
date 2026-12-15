@@ -6,7 +6,7 @@ from oceens.llm._metadata import build_metadata
 DEFAULT_MAX_TOKENS = 4096
 
 
-def ask(provider, model, prompt, session, timeout, seed, max_tokens):
+def ask(provider, model, prompt, session, timeout, max_tokens):
     payload = {
         "model": model,
         "max_tokens": max_tokens or DEFAULT_MAX_TOKENS,

@@ -248,16 +248,15 @@ def process_summary(session, summary_row, http_session, md, checked_models, sign
 
 
 def work_on_summary(session, summary_row, http_session, md, checked_models, signals):
+    summary_id = summary_row.summary_id
     try:
         with signals.work_context(survey_id=summary_row.survey_id):
             process_summary(
                 session, summary_row, http_session, md, checked_models, signals
             )
     except Exception:
-        logger.exception(
-            "Erreur inattendue sur la synthèse %s", summary_row.summary_id
-        )
         session.rollback()
+        logger.exception("Erreur inattendue sur la synthèse %s", summary_id)
         finish_summary(
             session,
             summary_row,
