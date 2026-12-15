@@ -1,5 +1,6 @@
 from playwright.sync_api import sync_playwright
 import threading
+import oceens
 import uvicorn
 import pytest
 import time
@@ -26,9 +27,8 @@ HTML_CONTENT = """
 """
 
 app = FastAPI()
-# Use absolute path for static directory to ensure it works from any test location
-base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-static_path = os.path.join(base_dir, "static")
+# The static folder installed with the package, the one the application serves
+static_path = os.path.join(os.path.dirname(oceens.__file__), "static")
 
 if os.path.exists(static_path):
     app.mount("/static", StaticFiles(directory=static_path), name="static")

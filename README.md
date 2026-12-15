@@ -68,7 +68,7 @@ Un utilisateur peut cumuler plusieurs rôles, chacun avec son propre périmètre
 
 ### Prérequis
 
-- Python 3.12
+- [uv](https://docs.astral.sh/uv/getting-started/installation/) : il installe Python 3.12 (`.python-version`) et les dépendances
 - Un fichier `.env` : `cp .env.example .env` suffit pour démarrer sans Entra (voir section [Configuration](#configuration))
 
 ### Avec Docker Compose (recommandé)
@@ -86,10 +86,8 @@ LOCAL_DATABASE_DIR=/chemin/vers/database
 **Développement** — code source monté en volume (les modifications sont prises en compte sans rebuild), données de seed disponibles :
 
 ```bash
-docker run -p 8000:8000 --env-file .env -v oceens_db:/app/database -v ./import:/app/import -v .:/app oceens:1.0
+docker run -p 8000:8000 --env-file .env -v oceens_db:/app/database -v ./src:/app/src oceens:1.0
 ```
-
-> Le `Dockerfile` inclut `--reload` dans la commande Uvicorn : uvicorn détecte les changements de fichiers et recharge l'application automatiquement lorsque le code source est monté via `-v .:/app`. Retirer `--reload` pour un déploiement en production.
 
 > La base SQLite est persistée dans le volume Docker `oceens_db` (`/app/database`).
 > Le fichier `.env` n'est jamais copié dans l'image : il est passé via `--env-file` au lancement.
@@ -105,39 +103,31 @@ docker run -p 8000:8000 --env-file .env -v oceens_db:/app/database -v ./import:/
    cd OceENS
    ```
 
-2. **Créer et activer un environnement virtuel**
+2. **Installer l'application et ses dépendances**, aux versions de `uv.lock`, dans `.venv/` :
 
    ```bash
-   python -m venv env
-   env/scripts/activate        # Windows
-   source env/bin/activate     # Linux / macOS
+   uv sync
    ```
 
-3. **Installer les dépendances**
+3. **Installer le navigateur de l'export PDF** :
 
-    ```bash
-    pip install -r requirements.txt
-    ```
+   ```bash
+   uv run playwright install chromium
+   ```
 
-    4. **Installer les dépendances de navigation (pour l'export PDF)** :
-
-       ```bash
-       playwright install chromium
-       ```
-
-    5. **Ajouter la base de données**
+4. **Ajouter la base de données**
    Créer un dossier `database/` puis y placer le fichier `db_oceens.db`, ou laisser `seed_all_if_necessary()` initialiser une base vide au premier démarrage.
 
 5. **Lancer l'application** :
 
    ```bash
-   fastapi dev
+   uv run oceens
    ```
 
-   Ou directement avec Uvicorn :
+   Ou avec Uvicorn, pour recharger le code à chaque modification :
 
    ```bash
-   uvicorn main:app --host 0.0.0.0 --port 8000
+   uv run uvicorn oceens.main:app --host 0.0.0.0 --port 8000 --reload
    ```
 
    En production, `launch.sh` lance l'application et le daemon de synthèses dans des sessions `screen` séparées.
@@ -145,7 +135,7 @@ docker run -p 8000:8000 --env-file .env -v oceens_db:/app/database -v ./import:/
 6. **(Optionnel) Lancer le daemon de synthèses LLM** :
 
    ```bash
-   python summaries_generator_daemon.py
+   uv run oceens-summaries
    ```
 
    Ce processus tourne en boucle, écrit en base et contacte un service LLM externe : à ne lancer que lorsque c'est nécessaire.
@@ -247,7 +237,7 @@ un secret système (`SECRET_KEY`, `ENTRA_CLIENT_SECRET`…).
    qu'au démarrage) :
 
    ```bash
-   python summaries_generator_daemon.py
+   uv run oceens-summaries
    ```
 
 3. **Créer le fournisseur** dans `/backend/providers` → *+ Nouveau fournisseur* :
@@ -354,95 +344,9 @@ signalent explicitement qu'un total est partiel.
 
 ## Structure du projet
 
-```
-OceENS/
-├── main.py                       # Fabrique FastAPI, middlewares et assemblage des routeurs
-├── sondage_loader.py             # Chargement d'un sondage complet pour l'export
-├── survey_loader_from_xlsx.py    # Import de sondages depuis un fichier Excel
-├── summaries_generator_daemon.py # Traitement asynchrone des synthèses LLM (processus séparé)
-├── launch.sh                     # Script de lancement (production, sans Docker)
-├── requirements.txt              # Dépendances Python
-├── Dockerfile                    # Image Docker de l'application
-├── .dockerignore                 # Fichiers exclus du build Docker
-├── .env                          # Variables d'environnement (⚠️ non commité)
-├── .gitignore                    # Fichiers et dossiers ignorés par Git
-│
-├── core/                         # Accès bas niveau et sécurité
-│   ├── auth.py                   #   Authentification Microsoft Entra ID (login, logout, callback)
-│   ├── database.py               #   Moteur SQLite et dépendance SessionDep
-│   ├── security.py               #   Rôles, périmètres, contrôle d'accès
-│   ├── dependencies.py           #   templates Jinja et logger partagés
-│   └── seed.py                   #   Données initiales et synchronisation des formations
-│
-├── models/                       # Schéma SQLModel, un fichier par table
-│   ├── __init__.py               #   Ré-exporte toutes les classes (voir sa docstring)
-│   └── User.py, Survey.py, ...
-│
-├── routers/                      # Routes découpées par domaine métier
-│   ├── pages.py                  #   Accueil et dashboards par rôle
-│   ├── surveys.py                #   Sondages : CRUD, statut, export, visualisation
-│   ├── students.py               #   Inscription des étudiants à un sondage
-│   ├── users.py                  #   Gestion des rôles utilisateurs
-│   ├── summaries.py              #   Déclenchement des synthèses LLM
-│   ├── prompts.py                #   Administration des prompts
-│   ├── survey_templates.py       #   Administration des modèles de sondage
-│   ├── sections_questions.py     #   Administration des sections et questions
-│   └── llm/                      #   Administration LLM (URLs inchangées)
-│       ├── _access.py            #     Contrôle d'accès partagé des écrans LLM
-│       ├── providers.py          #     Fournisseurs LLM (CRUD + test de connexion)
-│       ├── prices.py             #     Grille tarifaire par modèle
-│       └── costs.py              #     Coût global et coût par sondage
-│
-├── database/                     # Dossier contenant la base de données (ignoré par Git)
-│   └── db_oceens.db
-│
-├── services/                     # Logique métier
-│   ├── helpers.py                # Navigation, statistiques, filtres, tri
-│   ├── visualisation_data.py     # Agrégations et contexte de visualisation
-│   ├── llm_client.py             # Client LLM multi-fournisseur (ollama/openai/anthropic)
-│   ├── llm_costs.py              # Coût des synthèses (tokens mesurés × grille tarifaire)
-│   └── export_csv.py             # Export CSV des réponses
-│
-├── llm-utils/                    # Outils LLM hors application
-│   └── README.md                 # (le suivi des coûts est passé dans l'app, voir ci-dessus)
-│
-├── templates/                    # Templates HTML (Jinja2)
-│   ├── index.html                     # Page d'accueil / login
-│   ├── dashboard/
-│   │   ├── admin.html
-│   │   ├── student.html
-│   │   ├── program_manager.html
-│   │   ├── facilitator.html
-│   │   ├── campus_manager.html
-│   │   ├── teachers-analytics.html       # Satisfaction des enseignants (campus_manager, program_manager)
-│   │   ├── survey.html                   # Réponse au sondage
-│   │   ├── survey_create.html            # Création de sondage
-│   │   └── visualisation.html            # Visualisation des réponses
-│   ├── backend/                       # Pages d'administration (admin only)
-│   │   ├── prompts.html               # Liste des prompts LLM
-│   │   ├── prompt_form.html           # Formulaire create/edit partagé
-│   │   └── llm/                       # Écrans LLM (fournisseurs, tarifs, coûts)
-│   │       ├── providers.html
-│   │       ├── provider_form.html
-│   │       ├── prices.html            # Grille tarifaire éditable
-│   │       └── costs.html             # Coût global et par sondage
-│   └── template_parts/                # Fragments réutilisables entre dashboards
-│       ├── part_site_header.html
-│       ├── part_dashboard_navigation.html
-│       ├── part_theme_switcher.html
-│       └── ...
-│
-├── static/
-│   ├── css/                      # admin.css, student.css, program_manager.css, survey.css,
-│   │                              # survey_create.css, visualisation.css, prompt_form.css,
-│   │                              # llm_backend.css (écrans LLM), theme.css, site_header.css,
-│   │                              # dashboard_navigation.css, responsive.css
-│   ├── js/
-│   │   └── survey.js
-│   └── img/
-│
-└── env/                           # Environnement virtuel Python (non commité)
-```
+Le code est un paquet Python installable, `oceens`, sous `src/oceens/` : `main.py`, `core/`, `models/`, `routers/`, `services/`, `templates/`, `static/`, et les CSV de seed dans `seed_data/`. Les chemins cités dans ce README partent de ce dossier.
+
+À la racine : `pyproject.toml` et `uv.lock` (dépendances), `launch.sh` (lancement en production, sans Docker), `docker-compose.yaml`, `tests/`.
 
 ---
 
@@ -518,18 +422,16 @@ validé (format + domaine autorisé) et les doublons sont refusés.
 - [ ] Base de données présente (`database/db_oceens.db`) ou volume Docker monté
 - [ ] Variables d'environnement sécurisées, y compris `LLM_API_KEY`
 - [ ] **Docker Compose** : `.env` chargé via `env_file`, jamais copié dans l'image ; `LOCAL_DATABASE_DIR` pointant vers le bon répertoire de base
-- [ ] Daemon `summaries_generator_daemon.py` lancé si les synthèses LLM sont utilisées
+- [ ] Daemon `oceens-summaries` lancé si les synthèses LLM sont utilisées
 
 ---
 
 ## Validation avant contribution
 
-Le dépôt ne contient pas de suite de tests automatisés ni de CI. Avant de proposer un changement :
+Avant de proposer un changement :
 
 ```bash
-python -m compileall -q main.py \
-  sondage_loader.py survey_loader_from_xlsx.py summaries_generator_daemon.py \
-  core models routers services
+uv run pytest
 git diff --check
 ```
 

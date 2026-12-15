@@ -1,7 +1,7 @@
 """Contrôle de rôle des routes qui modifient les rôles, les sondages et les synthèses.
 
 Chaque test passe par la route HTTP, sur une base SQLite jetable.
-Le TestClient de Starlette demande le paquet `httpx2`, dans requirements.txt.
+Le TestClient de Starlette demande le paquet `httpx2`, dans le groupe `dev` de pyproject.toml.
 """
 
 import base64
@@ -12,10 +12,10 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import Session, SQLModel, create_engine
 
-from core.auth import SECRET_KEY
-from core.database import get_session
-from main import app
-from models import Program, Role, Summary, Survey, User
+from oceens.core.auth import SECRET_KEY
+from oceens.core.database import get_session
+from oceens.main import app
+from oceens.models import Program, Role, Summary, Survey, User
 
 ADMIN = "admin@epf.fr"
 FACILITATOR = "facilitator@epf.fr"

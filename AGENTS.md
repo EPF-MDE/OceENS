@@ -5,12 +5,12 @@ This document serves as the authoritative guide for any agent (human or AI) work
 ## 1. Core Principles
 *   **Verification over Assumption**: Never assume a change works; prove it with `pytest` or command-line evidence.
 *   **Traceability**: Every significant architectural decision must be documented in `docs/adr/` or `GLOSSARY.md`.
-*   **Modular Integrity**: Business logic belongs in `services/`; routing logic belongs in `routers/`.
+*   **Modular Integrity**: Business logic belongs in `src/oceens/services/`; routing logic belongs in `src/oceens/routers/`.
 
 ## 2. The Golden Rules of OceENS Development
 1.  **Tests are Mandatory**: No feature is "Done" until a corresponding test exists and passes in `tests/`.
 2.  **Linting is Non-Negotiable**: All code must pass `ruff` checks before being considered for commit.
-3.  **Doc-Sync**: If you change `requirements.txt`, `.env`, or a function signature, update the documentation immediately.
+3.  **Doc-Sync**: If you change `pyproject.toml` (then `uv lock`), `.env`, or a function signature, update the documentation immediately.
 
 ## 3. Workflow: The Main Flow (Idea $\to$ Ship)
 1.  **Exploration/Grilling**: Use `/grill-with-docs` to refine requirements and build a shared vocabulary in `GLOSSARY.md`.
@@ -39,5 +39,5 @@ If a session begins to go "sour" (e.g., increasing errors, hallucinated imports,
 ## 6. Developer Tools & Verification
 *   **Testing**: `pytest` (located in `tests/`)
 *   **Linting/Formatting**: `ruff`
-*   **Environment Management**: `venv-test/` (or local venv)
-*   **Launch Command**: `./launch.sh`
+*   **Environment Management**: `uv sync` (creates `.venv`)
+*   **Launch Command**: `uv run oceens` (`./launch.sh` on the server)
