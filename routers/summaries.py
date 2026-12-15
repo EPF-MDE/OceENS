@@ -114,12 +114,11 @@ def destroy_summaries(request: Request, survey_id: int, session: SessionDep):
     sondage et remet son statut à fermé.
     """
     # ── Sécurité : admin, RP ou animateur ──
-    auth_result = require_roles(
+    user,roles = require_roles(
         request, session, ["admin", "program_manager", "facilitator"]
     )
-    if auth_result is None:
+    if user is None:
         return JSONResponse(content={"error": "Accès refusé."}, status_code=403)
-    user,roles = auth_result
 
     # Filières autorisées (périmètre RP)
     allowed_programs = []
