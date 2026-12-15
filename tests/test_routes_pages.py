@@ -1,3 +1,6 @@
+import re
+from pathlib import Path
+
 import pytest
 
 from tests.seeded_app import (
@@ -84,19 +87,31 @@ def test_the_admin_dashboard_shows_every_survey():
         "programs": PROGRAMS,
         "campuses": ["Cachan", "Montpellier"],
         "users": [
-            {"user_id": number, "mail": mail, "roles": roles, "initials": initials, "name": label}
-            for number, mail, roles, initials, label in [
-                (1, ADMIN, ["admin"], "A", "Admin"),
-                (2, PROGRAM_MANAGER, ["program_manager:INFO;OLD"], "P", "Pm"),
-                (3, FACILITATOR, ["facilitator:GEN"], "F", "Facilitator"),
-                (4, CAMPUS_MANAGER, ["campus_manager:Cachan"], "C", "Campus"),
-                (5, LEA, ["student"], "LM", "Lea Martin"),
-                (6, TOM, ["student"], "TP", "Tom Petit"),
-                (7, TWO_ROLES, ["facilitator:GEN", "program_manager:MECA"], "B", "Both"),
+            {"user_id": number, "mail": mail, "roles": roles, "split_roles": split, "initials": initials, "name": label}
+            for number, mail, roles, split, initials, label in [
+                (1, ADMIN, ["admin"], [["admin", []]], "A", "Admin"),
+                (2, PROGRAM_MANAGER, ["program_manager:INFO;OLD"], [["program_manager", ["INFO", "OLD"]]], "P", "Pm"),
+                (3, FACILITATOR, ["facilitator:GEN"], [["facilitator", ["GEN"]]], "F", "Facilitator"),
+                (4, CAMPUS_MANAGER, ["campus_manager:Cachan"], [["campus_manager", ["Cachan"]]], "C", "Campus"),
+                (5, LEA, ["student"], [["student", []]], "LM", "Lea Martin"),
+                (6, TOM, ["student"], [["student", []]], "TP", "Tom Petit"),
+                (7, TWO_ROLES, ["facilitator:GEN", "program_manager:MECA"], [["facilitator", ["GEN"]], ["program_manager", ["MECA"]]], "B", "Both"),
             ]
         ],
         "dashboard_navigation": links("facilitator", "program-manager", "student"),
     }
+
+
+def test_the_users_table_shows_each_role_with_its_scopes():
+    text = " ".join(sign_in(ADMIN).get("/dashboard/admin").text.split())
+    assert "RPRM : INFO;OLD </span>" in text
+    assert "Direction de campus : Cachan </span>" in text
+    assert "Administrateur </span>" in text
+
+
+def test_the_templates_leave_the_split_of_a_role_to_python():
+    for path in Path("src/oceens/templates").rglob("*.html"):
+        assert not re.search(r"""split\(["']:|startsWith\("(admin|\w+_manager|facilitator)""", path.read_text()), path
 
 
 def test_the_program_manager_dashboard_shows_their_programs():

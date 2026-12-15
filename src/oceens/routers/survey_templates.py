@@ -4,10 +4,13 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from oceens import survey_templates
 from oceens.core.database import SessionDep
 from oceens.core.dependencies import templates
-from oceens.core.security import signed_in_user
+from oceens.core.auth import get_current_user
+from oceens.core.security import admin_only, json_refusal, redirect_home
 
-api_router = APIRouter(tags=["API"], prefix="/api")
-backend_router = APIRouter(tags=["Backend"], prefix="/backend")
+api_router = APIRouter(tags=["API"], prefix="/api", dependencies=[admin_only(json_refusal)])
+backend_router = APIRouter(
+    tags=["Backend"], prefix="/backend", dependencies=[admin_only(redirect_home)]
+)
 
 _REFUSALS = {
     "unknown_template": (404, "Template introuvable."),
@@ -27,18 +30,11 @@ def _refused(refusal: survey_templates.TemplateError) -> JSONResponse:
 @backend_router.get("/templates", response_class=HTMLResponse)
 def backend_templates_page(request: Request, session: SessionDep):
     """Page d'admin listant les templates avec leurs sections/questions/sondages."""
-    user, roles = signed_in_user(request, session)
-    if not user:
-        return RedirectResponse(url="/")
-
-    if "admin" not in roles:
-        return RedirectResponse(url="/")
-
     return templates.TemplateResponse(
         request=request,
         name="backend/templates.html",
         context={
-            "user": user,
+            "user": get_current_user(request),
             "templates_data": survey_templates.list_templates(session),
             "success": request.query_params.get("success"),
             "error": request.query_params.get("error"),
@@ -48,18 +44,10 @@ def backend_templates_page(request: Request, session: SessionDep):
 
 @api_router.post("/templates")
 def create_template(
-    request: Request,
     session: SessionDep,
     name: Optional[str] = Form(None),
 ):
     """Crée un nouveau template vide."""
-    user, roles = signed_in_user(request, session)
-    if not user:
-        return JSONResponse({"error": "Non authentifié."}, status_code=401)
-
-    if "admin" not in roles:
-        return JSONResponse({"error": "Accès refusé."}, status_code=403)
-
     try:
         template_id = survey_templates.save_template(session, name)
     except Exception:
@@ -70,19 +58,11 @@ def create_template(
 
 @api_router.put("/templates/{template_id}")
 def update_template(
-    request: Request,
     template_id: int,
     session: SessionDep,
     name: Optional[str] = Form(None),
 ):
     """Renomme un template (interdit s'il est actif)."""
-    user, roles = signed_in_user(request, session)
-    if not user:
-        return JSONResponse({"error": "Non authentifié."}, status_code=401)
-
-    if "admin" not in roles:
-        return JSONResponse({"error": "Accès refusé."}, status_code=403)
-
     try:
         survey_templates.save_template(session, name, template_id=template_id)
     except survey_templates.TemplateError as refusal:
@@ -94,15 +74,8 @@ def update_template(
 
 
 @api_router.delete("/templates/{template_id}")
-def delete_template(request: Request, template_id: int, session: SessionDep):
+def delete_template(template_id: int, session: SessionDep):
     """Supprime un template et sa hiérarchie, sauf s'il sert à des sondages (409)."""
-    user, roles = signed_in_user(request, session)
-    if not user:
-        return JSONResponse({"error": "Non authentifié."}, status_code=401)
-
-    if "admin" not in roles:
-        return JSONResponse({"error": "Accès refusé."}, status_code=403)
-
     try:
         survey_templates.delete_template(session, template_id)
     except survey_templates.TemplateError as refusal:
@@ -114,19 +87,12 @@ def delete_template(request: Request, template_id: int, session: SessionDep):
 
 
 @api_router.post("/templates/{template_id}/toggle-active")
-def toggle_template_active(request: Request, template_id: int, session: SessionDep):
+def toggle_template_active(template_id: int, session: SessionDep):
     """Bascule l'état actif/inactif d'un template.
 
     Activer un template le verrouille (plus modifiable) ; le désactiver le
     rend de nouveau éditable.
     """
-    user, roles = signed_in_user(request, session)
-    if not user:
-        return JSONResponse({"error": "Non authentifié."}, status_code=401)
-
-    if "admin" not in roles:
-        return JSONResponse({"error": "Accès refusé."}, status_code=403)
-
     try:
         active = survey_templates.toggle_template(session, template_id)
     except survey_templates.TemplateError as refusal:
@@ -138,15 +104,8 @@ def toggle_template_active(request: Request, template_id: int, session: SessionD
 
 
 @api_router.post("/templates/{template_id}/duplicate")
-def duplicate_template(request: Request, template_id: int, session: SessionDep):
+def duplicate_template(template_id: int, session: SessionDep):
     """Duplique un template en profondeur : sections → questions → options."""
-    user, roles = signed_in_user(request, session)
-    if not user:
-        return JSONResponse({"error": "Non authentifié."}, status_code=401)
-
-    if "admin" not in roles:
-        return JSONResponse({"error": "Accès refusé."}, status_code=403)
-
     try:
         copy_id = survey_templates.duplicate_template(session, template_id)
     except survey_templates.TemplateError as refusal:

@@ -118,11 +118,12 @@ def _get_survey_for_student_management(
     request: Request,
     session: SessionDep,
 ):
-    user, roles = require_roles(request, session, ["admin", "program_manager"])
-    if user is None:
-        return None, JSONResponse(
-            content={"error": "Accès refusé."}, status_code=403
-        )
+    _, roles = require_roles(
+        request,
+        session,
+        ["admin", "program_manager"],
+        JSONResponse(content={"error": "Accès refusé."}, status_code=403),
+    )
 
     try:
         survey = surveys.get_survey(session, survey_id)

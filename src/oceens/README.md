@@ -40,8 +40,7 @@ package: they may use any of them, and are bound by each one's interface like
 anyone else.
 
 No package here has an `_internal/` folder yet. `accounts`, `dashboards`, `llm`, `llm_catalog`, `questionnaires`, `survey_templates` and `surveys` are the ones
-whose modules are all private, behind their `__init__.py`; `routers/llm/_access.py` is
-private too, and `routers` is free to use it because it is its own.
+whose modules are all private, behind their `__init__.py`.
 
 Adding a package, or a private folder inside one, needs no edit to `tach.toml`.
 The rule is written once, generically, and applies to whatever is there.

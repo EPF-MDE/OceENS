@@ -3,12 +3,13 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from oceens.core.database import SessionDep
 from oceens.core.dependencies import templates
-from oceens.core.security import signed_in_user
+from oceens.core.security import admin_only, redirect_home, signed_in_user
 from oceens.models import Survey
-from oceens.routers.llm._access import is_admin
 from oceens.services.llm_costs import format_cost, global_cost, survey_cost
 
-backend_router = APIRouter(tags=["Backend"], prefix="/backend")
+backend_router = APIRouter(
+    tags=["Backend"], prefix="/backend", dependencies=[admin_only(redirect_home)]
+)
 api_router = APIRouter(tags=["API"], prefix="/api")
 
 COST_ROLES = {"admin", "rp", "direction"}
@@ -17,9 +18,6 @@ COST_ROLES = {"admin", "rp", "direction"}
 @backend_router.get("/llm/costs", response_class=HTMLResponse)
 def backend_costs(request: Request, session: SessionDep):
     """Coût global de toutes les synthèses, avec le détail par sondage."""
-    if not is_admin(request, session):
-        return RedirectResponse(url="/")
-
     total, per_survey, labels = global_cost(session)
 
     surveys = sorted(

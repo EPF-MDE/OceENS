@@ -15,6 +15,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from oceens.core.database import SessionDep, get_or_create_user
 from oceens.core.dependencies import templates
+from oceens.core.roles import role_name
 import logging
 
 import os
@@ -313,12 +314,12 @@ def dev_login_page(request: Request, session: SessionDep):
 
     groups: dict[str, list[str]] = {}
     for mail, role in rows:
-        role_name = role.split(":")[0] if role else "student"
-        mails = groups.setdefault(role_name, [])
+        name = role_name(role) if role else "student"
+        mails = groups.setdefault(name, [])
         if mail not in mails:
             mails.append(mail)
 
-    rank = {role_name: i for i, role_name in enumerate(_DEV_LOGIN_ROLE_ORDER)}
+    rank = {name: i for i, name in enumerate(_DEV_LOGIN_ROLE_ORDER)}
     ordered_groups = sorted(
         groups.items(),
         key=lambda item: (rank.get(item[0], len(rank)), item[0]),

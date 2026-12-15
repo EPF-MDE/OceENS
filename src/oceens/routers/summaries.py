@@ -23,11 +23,12 @@ def generate_summaries(request: Request, survey_id: int, request_data: SummaryRe
     http_status=0 (en attente). C'est le daemon qui les traitera ensuite.
     Passe le sondage en status=2 (génération en cours) pour verrouiller.
     """
-    user,roles = require_roles(
-        request, session, ["admin", "program_manager", "facilitator"]
+    _, roles = require_roles(
+        request,
+        session,
+        ["admin", "program_manager", "facilitator"],
+        JSONResponse(content={"error": "Accès refusé."}, status_code=403),
     )
-    if user is None:
-        return JSONResponse(content={"error": "Accès refusé."}, status_code=403)
 
     allowed_programs = get_role_scopes(roles, "program_manager")
 
@@ -95,11 +96,12 @@ def destroy_summaries(request: Request, survey_id: int, session: SessionDep):
     Opération inverse de generate-summaries : vide la file `Summary` pour ce
     sondage et remet son statut à fermé.
     """
-    user,roles = require_roles(
-        request, session, ["admin", "program_manager", "facilitator"]
+    _, roles = require_roles(
+        request,
+        session,
+        ["admin", "program_manager", "facilitator"],
+        JSONResponse(content={"error": "Accès refusé."}, status_code=403),
     )
-    if user is None:
-        return JSONResponse(content={"error": "Accès refusé."}, status_code=403)
 
     allowed_programs = get_role_scopes(roles, "program_manager")
 

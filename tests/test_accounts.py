@@ -106,11 +106,13 @@ def test_an_entered_email_and_a_sign_in_fall_back_to_different_domains(
 def test_users_are_listed_with_their_roles_and_a_name_drawn_from_their_email(session):
     admin, lea = list_users(session)
     assert sorted(admin.pop("roles")) == ["admin", "facilitator:INFO;MECA"]
+    assert sorted(admin.pop("split_roles")) == [("admin", []), ("facilitator", ["INFO", "MECA"])]
     assert admin == {
         "user_id": 1, "mail": "jean-luc.petit@epf.fr", "initials": "JLP", "name": "Jean-Luc Petit",
     }
     assert lea == {
         "user_id": 2, "mail": "Lea@epfedu.fr", "initials": "L", "name": "Lea", "roles": ["student"],
+        "split_roles": [("student", [])],
     }
 
 

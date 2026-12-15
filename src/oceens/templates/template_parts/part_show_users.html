@@ -108,12 +108,10 @@
                 </td>
 
                 <td>
-                    {% for full_role in user.roles %}
-                    {% set role,program = full_role.split(":", 1) if ":" in full_role else (full_role, "") %}
-
+                    {% for role, scopes in user.split_roles %}
                     <span class="role-badge {{ role }}">
                         <span class="role-dot"></span>
-                        {{ ROLE_TITLE.get(role) }} {% if program %} : {{program }} {% endif %}
+                        {{ ROLE_TITLE.get(role) }} {% if scopes %} : {{ scopes | join(';') }} {% endif %}
 
                     </span>
                     {% endfor %}

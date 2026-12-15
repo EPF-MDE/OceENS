@@ -4,11 +4,20 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from oceens import llm_catalog
 from oceens.core.database import SessionDep
 from oceens.core.dependencies import templates
-from oceens.routers.llm._access import is_admin
 from oceens.services.llm_costs import format_amount, format_cost
+from oceens.core.security import admin_only, redirect_home
 from oceens.core.settings_store import USD_TO_EUR_KEY, get_usd_to_eur, set_setting
 
-backend_router = APIRouter(tags=["Backend"], prefix="/backend")
+
+def _refusal(request: Request, signed_in: bool):
+    if request.method == "GET":
+        return redirect_home(request, signed_in)
+    return RedirectResponse(url="/", status_code=403)
+
+
+backend_router = APIRouter(
+    tags=["Backend"], prefix="/backend", dependencies=[admin_only(_refusal)]
+)
 
 
 _REFUSALS = {
@@ -22,9 +31,6 @@ _REFUSALS = {
 @backend_router.get("/llm/prices", response_class=HTMLResponse)
 def backend_prices(request: Request, session: SessionDep):
     """Liste la grille tarifaire, tous fournisseurs confondus."""
-    if not is_admin(request, session):
-        return RedirectResponse(url="/")
-
     rows = [
         {
             "price": item.price,
@@ -66,16 +72,13 @@ def _parse_amount(value):
 
 
 @backend_router.post("/llm/settings/rate")
-def save_rate(request: Request, session: SessionDep, usd_to_eur: str = Form(...)):
+def save_rate(session: SessionDep, usd_to_eur: str = Form(...)):
     """Enregistre le taux de conversion dollar → euro.
 
     Le taux ne s'applique qu'aux saisies futures : les tarifs déjà convertis
     restent inchangés, pour qu'un coût déjà constaté ne bouge pas
     rétroactivement.
     """
-    if not is_admin(request, session):
-        return RedirectResponse(url="/", status_code=403)
-
     rate = _parse_amount(usd_to_eur)
     if not rate:
         return RedirectResponse(
@@ -93,7 +96,6 @@ def save_rate(request: Request, session: SessionDep, usd_to_eur: str = Form(...)
 
 @backend_router.post("/llm/prices/save")
 def save_price(
-    request: Request,
     session: SessionDep,
     model: str = Form(...),
     flat_cost_min: str = Form("0"),
@@ -111,9 +113,6 @@ def save_price(
     et celui d'édition ne diffèrent que par la présence de `price_id`, et les
     règles de validation sont identiques.
     """
-    if not is_admin(request, session):
-        return RedirectResponse(url="/", status_code=403)
-
     model = (model or "").strip()
     if not model:
         return RedirectResponse(
@@ -154,16 +153,13 @@ def save_price(
 
 
 @backend_router.post("/llm/prices/{price_id}/delete")
-def delete_price(request: Request, price_id: int, session: SessionDep):
+def delete_price(price_id: int, session: SessionDep):
     """Supprime un tarif.
 
     Sans verrou : contrairement à un fournisseur, un tarif n'est référencé par
     aucune ligne. Le supprimer rend simplement les synthèses concernées non
     chiffrables, ce qui est réversible en le recréant.
     """
-    if not is_admin(request, session):
-        return RedirectResponse(url="/", status_code=403)
-
     llm_catalog.delete_price(session, price_id)
 
     return RedirectResponse(url="/backend/llm/prices?success=supprime", status_code=303)

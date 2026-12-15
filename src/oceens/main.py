@@ -17,6 +17,7 @@ from oceens import production_signals
 from oceens.core.auth import SESSION_IDLE_SECONDS, is_ended, router as auth_router, sign_in_settings
 from oceens.core.database import create_db_and_tables, engine
 from oceens.core.dependencies import logger
+from oceens.core.security import AccessRefused
 from oceens.core.seed import DEFAULT_PROVIDER_NAME, seed_all_if_necessary
 from oceens.models import LLMProvider
 from oceens.llm import config_problems
@@ -115,6 +116,10 @@ def create_app():
     )
     production_signals.read_settings()
     app.state.production_signals = production_signals.ProductionSignals()
+
+    @app.exception_handler(AccessRefused)
+    async def answer_refusal(request: Request, refused: AccessRefused):
+        return refused.response
 
     @app.middleware("http")
     async def production_signals_context(request: Request, call_next):

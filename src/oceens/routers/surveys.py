@@ -8,6 +8,7 @@ from oceens.core.database import SessionDep
 from oceens import questionnaires, surveys
 from oceens.core.dependencies import logger, templates
 from oceens.core import check_survey_access_and_status
+from oceens.core.roles import is_admin
 from oceens.core.security import can_manage_survey, get_results_program_codes, get_role_scopes, require_roles
 from oceens.sondage_loader import load_sondage_complet
 from oceens.services.export_csv import generate_csv_response
@@ -51,16 +52,16 @@ async def create_survey(
     Crée un survey ET importe les étudiants en une seule transaction.
     Si l'import Excel échoue, le survey est annulé (ROLLBACK).
     """
-    user,roles = require_roles(request, session, ["admin", "program_manager"])
-    if user is None:
-        return JSONResponse(
-            content={"error": "Accès refusé. Rôle Admin ou RP-RM requis."},
-            status_code=403,
-        )
+    _, roles = require_roles(
+        request,
+        session,
+        ["admin", "program_manager"],
+        JSONResponse(content={"error": "Accès refusé. Rôle Admin ou RP-RM requis."}, status_code=403),
+    )
 
     allowed_programs = get_role_scopes(roles, "program_manager")
 
-    if "admin" not in roles and survey.program not in allowed_programs:
+    if not is_admin(roles) and survey.program not in allowed_programs:
         return JSONResponse(
             content={
                 "error": f"Formation '{survey.program}' non autorisée pour votre rôle."
@@ -133,13 +134,18 @@ def questionnaire_page(request: Request, survey_id: int, session: SessionDep):
         request.session["survey_redirect_error"] = "not_found"
         return RedirectResponse(url="/", status_code=303)
 
-    user,roles  = require_roles(request, session, ["admin", "program_manager", "facilitator", "student"])
-    user_email = user.get("email") if user else None
+    user, roles = require_roles(
+        request,
+        session,
+        ["admin", "program_manager", "facilitator", "student"],
+        RedirectResponse(url="/", status_code=303),
+    )
+    user_email = user.get("email")
     if not user_email:
         return RedirectResponse(url="/", status_code=303)
 
     is_authorized_staff = False
-    if "admin" in roles:
+    if is_admin(roles):
         is_authorized_staff = True
     else:
         allowed_programs = get_role_scopes(roles, "program_manager") + get_role_scopes(roles, "facilitator")
@@ -252,12 +258,12 @@ def update_survey_status(
     status: int = Form(...),
 ):
     """Ouvre (1) ou ferme (0) un sondage, selon le périmètre de l'utilisateur."""
-    user,roles = require_roles(request, session, ["admin", "program_manager", "facilitator"])
-    if user is None:
-        return JSONResponse(
-            content={"error": "Accès refusé."},
-            status_code=403,
-        )
+    _, roles = require_roles(
+        request,
+        session,
+        ["admin", "program_manager", "facilitator"],
+        JSONResponse(content={"error": "Accès refusé."}, status_code=403),
+    )
 
     if status not in (0, 1):
         return JSONResponse(
@@ -276,7 +282,7 @@ def update_survey_status(
     allowed_programs = get_role_scopes(roles, "program_manager")
 
     if (
-        not "admin" in roles
+        not is_admin(roles)
         and allowed_programs
         and survey.program not in allowed_programs
     ):
@@ -306,12 +312,12 @@ def delete_survey(
     Accessible via DELETE (fetch API → réponse JSON) ou POST (formulaire →
     redirection dashboard).
     """
-    user,roles = require_roles(request, session, ["admin", "program_manager"])
-    if user is None:
-        return JSONResponse(
-            content={"error": "Accès refusé."},
-            status_code=403,
-        )
+    _, roles = require_roles(
+        request,
+        session,
+        ["admin", "program_manager"],
+        JSONResponse(content={"error": "Accès refusé."}, status_code=403),
+    )
 
     try:
         survey = surveys.get_survey(session, survey_id)
@@ -333,7 +339,7 @@ def delete_survey(
         pass
 
     dashboard_url = (
-        "/dashboard/admin" if "admin" in roles else "/dashboard/program-manager"
+        "/dashboard/admin" if is_admin(roles) else "/dashboard/program-manager"
     )
     if request.method == "DELETE":
         return {"message": "Sondage supprimé avec succès."}
@@ -343,13 +349,12 @@ def delete_survey(
 @router.get("/surveys/{survey_id}/export")
 def export_sondage_csv(request: Request, survey_id: int, session: SessionDep):
     """Exporte les réponses d'un sondage au format CSV (rôles résultats)."""
-    user,roles = require_roles(
+    _, roles = require_roles(
         request,
         session,
         ["admin", "program_manager", "campus_manager"],
+        JSONResponse(content={"error": "Accès refusé."}, status_code=403),
     )
-    if user is None:
-        return JSONResponse(content={"error": "Accès refusé."}, status_code=403)
 
     allowed_programs = get_results_program_codes(session, roles)
 
@@ -374,13 +379,12 @@ def export_sondage_csv(request: Request, survey_id: int, session: SessionDep):
 @router.get("/surveys/{survey_id}/export-pdf", response_class=HTMLResponse)
 async def export_sondage_pdf(request: Request, survey_id: int, session: SessionDep, background_tasks: BackgroundTasks, expanded: Optional[bool] = False):
     """Exporte la visualisation d'un sondage au format PDF."""
-    user, roles = require_roles(
+    _, roles = require_roles(
         request,
         session,
         ["admin", "program_manager", "campus_manager", "facilitator"],
+        JSONResponse(content={"error": "Accès refusé."}, status_code=403),
     )
-    if user is None:
-        return JSONResponse(content={"error": "Accès refusé."}, status_code=403)
 
     allowed_programs = get_results_program_codes(session, roles)
 
@@ -438,13 +442,12 @@ async def export_sondage_pdf(request: Request, survey_id: int, session: SessionD
 @router.get("/surveys/{survey_id}/visualisation", response_class=HTMLResponse)
 def visualisation_page(request: Request, survey_id: int, session: SessionDep, expanded: Optional[bool] = False):
     """Affiche la page de visualisation des résultats d'un sondage."""
-    user,roles = require_roles(
+    user, roles = require_roles(
         request,
         session,
         ["admin", "program_manager", "campus_manager", "facilitator"],
+        RedirectResponse(url="/"),
     )
-    if user is None:
-        return RedirectResponse(url="/")
 
     allowed_programs = get_results_program_codes(session, roles)
 

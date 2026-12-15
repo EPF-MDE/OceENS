@@ -262,6 +262,8 @@ With `AUTH_MODE` unset or `entra`, sign-in goes through **Microsoft Entra ID** u
 
 Authentication alone authorises no business action: every route then checks the role and
 its scope (program or campus) through `require_roles()` and the associated helpers.
+`require_roles()` refuses by raising, so a route cannot ignore the refusal. The
+administrators' routers declare `admin_only` once, for all their routes.
 
 ---
 
@@ -615,6 +617,7 @@ OceENS/
     ├── core/                     # Low-level access and security
     │   ├── auth.py                #     Microsoft Entra ID flow and dev sign-in
     │   ├── database.py            #     SQLite engine, schema migration, SessionDep
+    │   ├── roles.py               #     Splits a stored role into its name and scopes
     │   ├── security.py            #     Roles, scopes, access control
     │   ├── dependencies.py        #     Shared Jinja templates and logger
     │   ├── settings_store.py      #     Application settings (exchange rate)
@@ -634,7 +637,6 @@ OceENS/
     │   ├── survey_templates.py    #     Survey template administration
     │   ├── sections_questions.py  #     Section and question administration
     │   └── llm/                   #     LLM administration (URLs unchanged)
-    │       ├── _access.py         #       Shared access control of the LLM screens
     │       ├── providers.py       #       LLM providers (CRUD + connection test)
     │       ├── prices.py          #       Per-model price list
     │       └── costs.py           #       Global cost and per-survey cost

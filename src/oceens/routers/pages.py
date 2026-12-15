@@ -5,7 +5,21 @@ from oceens.accounts import list_users
 from oceens.core.database import SessionDep
 from oceens.dashboards import SurveyBoard, SurveyFilters, student_surveys, survey_board, teacher_satisfaction
 from oceens.core.dependencies import templates
-from oceens.core.security import VALID_ROLES, can_duplicate_survey, check_role, get_allowed_campuses, get_campus_manager_program_codes, get_results_program_codes, get_student_dashboard_redirect, get_role_scopes, parse_role_scopes, require_roles, role_to_dashboard_slug, signed_in_user
+from oceens.core.roles import is_admin, role_name
+from oceens.core.security import (
+    admin_only,
+    can_duplicate_survey,
+    check_role,
+    get_allowed_campuses,
+    get_campus_manager_program_codes,
+    get_results_program_codes,
+    get_role_scopes,
+    get_student_dashboard_redirect,
+    redirect_home,
+    require_roles,
+    role_to_dashboard_slug,
+    signed_in_user,
+)
 from oceens.services.helpers import get_dashboard_navigation
 from oceens.surveys import SurveyError, creation_form, get_survey
 
@@ -45,9 +59,12 @@ def surveys_create(
     Le paramètre optionnel `duplicate_from` pré-remplit le formulaire à partir
     d'un sondage existant (fonction de duplication).
     """
-    user,roles = require_roles(request, session, ["admin", "program_manager"])
-    if user is None:
-        return RedirectResponse(url="/")
+    user, roles = require_roles(
+        request,
+        session,
+        ["admin", "program_manager"],
+        RedirectResponse(url="/"),
+    )
 
     allowed_programs = get_role_scopes(roles, "program_manager")
 
@@ -63,10 +80,10 @@ def surveys_create(
         if not can_duplicate_survey(roles, source_survey.program):
             return HTMLResponse(content="Accès refusé.", status_code=403)
 
-    is_pure_admin = "admin" in roles and not any(
-        r.startswith("program_manager") for r in roles
+    is_pure_admin = is_admin(roles) and not any(
+        role_name(role) == "program_manager" for role in roles
     )
-    is_unrestricted_admin = "admin" in roles and not allowed_programs
+    is_unrestricted_admin = is_admin(roles) and not allowed_programs
 
     form = creation_form(
         session,
@@ -311,7 +328,9 @@ async def facilitator_dashboard(
     )
 
 
-@dashboard_router.get("/admin", response_class=HTMLResponse)
+@dashboard_router.get(
+    "/admin", response_class=HTMLResponse, dependencies=[admin_only(redirect_home)]
+)
 async def admin_dashboard(
     request: Request,
     session: SessionDep,
@@ -321,12 +340,6 @@ async def admin_dashboard(
 ):
     """Dashboard administrateur : vue globale de tous les sondages (filtrable)."""
     user, roles = signed_in_user(request, session)
-    if not user:
-        return RedirectResponse(url="/")
-
-    if not ("admin" in roles):
-        return RedirectResponse(url="/")
-
     filters = SurveyFilters(school_year, semester, program)
     board = survey_board(session, None, filters)
 
