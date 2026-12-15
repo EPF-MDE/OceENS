@@ -1,16 +1,41 @@
 import asyncio
 from types import SimpleNamespace
 
+import pytest
 from fastapi import Request
 
 from oceens.core import auth
-from oceens.core.database import create_db_and_tables
+from tests.seeded_app import ADMIN, Client, seeded_database, sign_in
 
-ADMIN = "admin@epf.fr"
+
+@pytest.fixture(autouse=True)
+def database():
+    with seeded_database():
+        yield
+
+
+def with_cookie(value):
+    client = Client()
+    client.cookies.set("session", value)
+    return client
+
+
+def is_signed_in(client):
+    return client.get("/").status_code == 307
+
+
+def test_a_copy_of_the_cookie_is_worth_nothing_after_the_logout():
+    client, elsewhere = sign_in(ADMIN), sign_in(ADMIN)
+    copy = client.cookies["session"]
+    assert is_signed_in(with_cookie(copy))
+
+    client.get("/logout")
+
+    assert not is_signed_in(with_cookie(copy))
+    assert is_signed_in(elsewhere)
 
 
 def test_an_entra_session_ends_at_the_logout_too(monkeypatch):
-    create_db_and_tables()
     token = {"access_token": "x"}
     msal_app = SimpleNamespace(acquire_token_by_authorization_code=lambda **_: token)
     graph = SimpleNamespace(json=lambda: {"mail": ADMIN, "displayName": "Admin"})
