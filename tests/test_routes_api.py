@@ -668,10 +668,6 @@ def test_deleting_a_prompt_that_does_not_exist():
     assert changes.read() == NOTHING
 
 
-def misread(text):
-    return text.encode("utf-8").decode("cp1252")
-
-
 PROVIDER = {"name": "Neuf", "api_type": "openai", "base_url": "http://new.test/", "api_key_env": "LLM_NEW"}
 SAVED = PROVIDER | {"base_url": "http://new.test"}
 
@@ -698,9 +694,9 @@ REFUSED_KEY = ("Nom de variable refusé : majuscules, chiffres et underscores un
 
 @pytest.mark.parametrize("path, data, error", [
     ("create", {"api_key_env": "SECRET_KEY"}, REFUSED_KEY),
-    ("create", {"name": "Cloud"}, misread("Un fournisseur nommé 'Cloud' existe déjà")),
+    ("create", {"name": "Cloud"}, "Un fournisseur nommé 'Cloud' existe déjà"),
     ("1/update", {"api_key_env": "SECRET_KEY"}, REFUSED_KEY),
-    ("1/update", {"name": "Cloud"}, misread("Un autre fournisseur nommé 'Cloud' existe déjà")),
+    ("1/update", {"name": "Cloud"}, "Un autre fournisseur nommé 'Cloud' existe déjà"),
 ])
 def test_a_provider_that_is_refused_shows_its_form_again(path, data, error):
     changes = Changes()
@@ -729,12 +725,12 @@ def two_models(*args, **options):
 
 @pytest.mark.parametrize("models, ping, answered", [
     (two_models, lambda provider, model: (True, None, None), {"ok": True, "count": 2, "model": "a"}),
-    (lambda provider: [], None, {"ok": True, "count": 0, "warning": misread(
-        "Connecté, mais aucun modèle à tester : crédit non vérifié.")}),
+    (lambda provider: [], None, {"ok": True, "count": 0, "warning":
+        "Connecté, mais aucun modèle à tester : crédit non vérifié."}),
     (two_models, lambda provider, model: (False, oceens.llm.ERROR_QUOTA, "Crédit épuisé"),
      {"ok": False, "kind": "quota", "error": "Crédit épuisé"}),
     (two_models, lambda provider, model: (False, oceens.llm.ERROR_AUTH, "bad key"),
-     {"ok": False, "kind": "auth", "error": misread("Clé d'API refusée par le fournisseur (voir les logs serveur).")}),
+     {"ok": False, "kind": "auth", "error": "Clé d'API refusée par le fournisseur (voir les logs serveur)."}),
     (failing(oceens.llm.LLMConfigError("x")), None, BAD_CONFIG),
     (failing(Unreachable("x")), None, NO_SERVER),
     (failing(ValueError("x")), None, UNEXPECTED),

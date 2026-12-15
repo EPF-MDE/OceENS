@@ -1,4 +1,4 @@
-﻿from fastapi import APIRouter, Form, Request
+from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from requests.exceptions import RequestException
 from oceens import llm_catalog
@@ -19,13 +19,13 @@ backend_router = APIRouter(tags=["Backend"], prefix="/backend")
 
 @backend_router.get("/providers", response_class=HTMLResponse)
 def backend_providers(request: Request, session: SessionDep):
-    """Liste tous les fournisseurs LLM avec statut des clÃ©s.
+    """Liste tous les fournisseurs LLM avec statut des clés.
 
     Affiche une table avec:
     - Les infos de chaque fournisseur (nom, type API, URL, etc)
-    - Indicateur: clÃ© d'env prÃ©sente dans le systÃ¨me ou pas
+    - Indicateur: clé d'env présente dans le système ou pas
     - Nombre de prompts qui utilisent ce fournisseur
-    - Boutons Ã‰diter/Supprimer (supprimer bloquÃ© si prompts utilisent ce fournisseur)
+    - Boutons Éditer/Supprimer (supprimer bloqué si prompts utilisent ce fournisseur)
     """
     user, roles = signed_in_user(request, session)
     if not user:
@@ -51,7 +51,7 @@ def backend_providers(request: Request, session: SessionDep):
 
 @backend_router.get("/providers/new", response_class=HTMLResponse)
 def backend_provider_new(request: Request, session: SessionDep):
-    """Formulaire de crÃ©ation d'un nouveau fournisseur."""
+    """Formulaire de création d'un nouveau fournisseur."""
     user, roles = signed_in_user(request, session)
     if not user:
         return RedirectResponse(url="/")
@@ -93,12 +93,12 @@ def create_provider(
     default_model: str = Form(""),
     is_active: bool = Form(False),
 ):
-    """CrÃ©e un nouveau fournisseur LLM aprÃ¨s validation.
+    """Crée un nouveau fournisseur LLM après validation.
 
-    Ã‰tapes:
-    1. VÃ©rifier que l'utilisateur est auth et admin
+    Étapes:
+    1. Vérifier que l'utilisateur est auth et admin
     2. Enregistrer, ou renvoyer le formulaire avec le texte du refus
-    3. Rediriger vers la liste avec message de succÃ¨s
+    3. Rediriger vers la liste avec message de succès
     """
     user, roles = signed_in_user(request, session)
     if not user:
@@ -118,17 +118,17 @@ def create_provider(
             is_active=is_active,
         )
     except llm_catalog.CatalogError as refusal:
-        return _refused_form(request, None, refusal, f"Un fournisseur nommÃ© '{name}' existe dÃ©jÃ ")
+        return _refused_form(request, None, refusal, f"Un fournisseur nommé '{name}' existe déjà")
 
     return RedirectResponse(url="/backend/providers?success=created", status_code=303)
 
 
 @backend_router.get("/providers/{provider_id}/edit", response_class=HTMLResponse)
 def backend_provider_edit(request: Request, provider_id: int, session: SessionDep):
-    """Formulaire d'Ã©dition d'un fournisseur existant.
+    """Formulaire d'édition d'un fournisseur existant.
 
-    RÃ©utilise le mÃªme template que la crÃ©ation, mais en lui passant le
-    fournisseur Ã  modifier (le template bascule alors en mode Ã©dition).
+    Réutilise le même template que la création, mais en lui passant le
+    fournisseur à modifier (le template bascule alors en mode édition).
     """
     user, roles = signed_in_user(request, session)
     if not user:
@@ -162,13 +162,13 @@ def update_provider(
     default_model: str = Form(""),
     is_active: bool = Form(False),
 ):
-    """Met Ã  jour un fournisseur LLM existant aprÃ¨s validation.
+    """Met à jour un fournisseur LLM existant après validation.
 
-    Ã‰tapes:
-    1. VÃ©rifier que l'utilisateur est auth et admin
-    2. Charger le fournisseur Ã  modifier
+    Étapes:
+    1. Vérifier que l'utilisateur est auth et admin
+    2. Charger le fournisseur à modifier
     3. Enregistrer, ou renvoyer le formulaire avec le texte du refus
-    4. Rediriger vers la liste avec message de succÃ¨s
+    4. Rediriger vers la liste avec message de succès
     """
     user, roles = signed_in_user(request, session)
     if not user:
@@ -196,16 +196,16 @@ def update_provider(
             is_active=is_active,
         )
     except llm_catalog.CatalogError as refusal:
-        return _refused_form(request, provider, refusal, f"Un autre fournisseur nommÃ© '{name}' existe dÃ©jÃ ")
+        return _refused_form(request, provider, refusal, f"Un autre fournisseur nommé '{name}' existe déjà")
 
     return RedirectResponse(url="/backend/providers?success=updated", status_code=303)
 
 
 @backend_router.post("/providers/{provider_id}/delete")
 def delete_provider(request: Request, provider_id: int, session: SessionDep):
-    """Supprime un fournisseur, sauf s'il est rÃ©fÃ©rencÃ© par un prompt (409).
+    """Supprime un fournisseur, sauf s'il est référencé par un prompt (409).
 
-    MÃªme principe de verrou que pour les prompts utilisÃ©s par des synthÃ¨ses :
+    Même principe de verrou que pour les prompts utilisés par des synthèses :
     on refuse la suppression tant qu'au moins un prompt pointe sur ce
     fournisseur, pour ne pas casser la configuration de ces prompts.
     """
@@ -227,26 +227,26 @@ def delete_provider(request: Request, provider_id: int, session: SessionDep):
 
 @backend_router.get("/providers/{provider_id}/test")
 def test_provider(request: Request, provider_id: int, session: SessionDep):
-    """Teste un fournisseur : liste ses modÃ¨les, puis vÃ©rifie qu'il peut gÃ©nÃ©rer.
+    """Teste un fournisseur : liste ses modèles, puis vérifie qu'il peut générer.
 
-    AppelÃ© en fetch depuis la liste. Deux Ã©tapes, car lister les modÃ¨les ne
+    Appelé en fetch depuis la liste. Deux étapes, car lister les modèles ne
     prouve rien sur la facturation : chez OpenAI comme chez Anthropic, GET
-    /v1/models rÃ©pond encore parfaitement avec un solde Ã  zÃ©ro. On enchaÃ®ne donc
-    sur un ping de gÃ©nÃ©ration d'un token, seul moyen de voir un crÃ©dit Ã©puisÃ©
-    avant que le daemon ne le dÃ©couvre en pleine campagne de synthÃ¨ses.
+    /v1/models répond encore parfaitement avec un solde à zéro. On enchaîne donc
+    sur un ping de génération d'un token, seul moyen de voir un crédit épuisé
+    avant que le daemon ne le découvre en pleine campagne de synthèses.
 
-    Renvoie {"ok": true, "count": N} si tout rÃ©pond, {"ok": false, "error": ...}
-    sinon. Les causes de configuration (clÃ©, URL, exception) restent gÃ©nÃ©riques
-    cÃ´tÃ© navigateur et dÃ©taillÃ©es dans les logs ; le crÃ©dit Ã©puisÃ©, lui, est
-    annoncÃ© explicitement â€” c'est justement l'information dont l'administrateur
-    a besoin, et elle ne rÃ©vÃ¨le aucun secret.
+    Renvoie {"ok": true, "count": N} si tout répond, {"ok": false, "error": ...}
+    sinon. Les causes de configuration (clé, URL, exception) restent génériques
+    côté navigateur et détaillées dans les logs ; le crédit épuisé, lui, est
+    annoncé explicitement — c'est justement l'information dont l'administrateur
+    a besoin, et elle ne révèle aucun secret.
     """
     user, roles = signed_in_user(request, session)
     if not user:
-        return JSONResponse({"ok": False, "error": "Non authentifiÃ©."}, status_code=401)
+        return JSONResponse({"ok": False, "error": "Non authentifié."}, status_code=401)
 
     if "admin" not in roles:
-        return JSONResponse({"ok": False, "error": "AccÃ¨s refusÃ©."}, status_code=403)
+        return JSONResponse({"ok": False, "error": "Accès refusé."}, status_code=403)
 
     try:
         provider = llm_catalog.get_provider(session, provider_id)
@@ -276,7 +276,7 @@ def test_provider(request: Request, provider_id: int, session: SessionDep):
         return JSONResponse({
             "ok": True,
             "count": 0,
-            "warning": "ConnectÃ©, mais aucun modÃ¨le Ã  tester : crÃ©dit non vÃ©rifiÃ©.",
+            "warning": "Connecté, mais aucun modèle à tester : crédit non vérifié.",
         })
 
     try:
@@ -300,7 +300,7 @@ def test_provider(request: Request, provider_id: int, session: SessionDep):
     if not ok:
         logger.warning("Ping fournisseur %s (%s) : %s", provider.name, kind, message)
         client_error = (
-            "ClÃ© d'API refusÃ©e par le fournisseur (voir les logs serveur)."
+            "Clé d'API refusée par le fournisseur (voir les logs serveur)."
             if kind == ERROR_AUTH
             else message
         )
