@@ -94,7 +94,7 @@ def _calculate_survey_stats(
     session.commit()
 
 
-def _build_question(container, row, teacher, program, options, seen_submissions):
+def _build_question(container, row, program, options, seen_submissions):
     question = container["questions"].get(row.question_id)
     if question is None:
         texts = options.texts_by_question.get(row.question_id)
@@ -109,7 +109,7 @@ def _build_question(container, row, teacher, program, options, seen_submissions)
             "histo": defaultdict(int) if texts is None else dict.fromkeys(texts, 0),
         }
 
-    submission = (row.module_name, teacher, row.question_id, row.submission_id)
+    submission = (row.module_name, row.teacher, row.question_id, row.submission_id)
     if submission not in seen_submissions:
         seen_submissions.add(submission)
         question["question_submissions_count"] += 1
@@ -257,19 +257,17 @@ def _group_answers_by_section(answers, program, options: _Options):
             )
             if not row.teacher:
                 continue
-            teacher = row.teacher.title()
-            container = module["teachers"].setdefault(teacher, {"questions": {}})
+            container = module["teachers"].setdefault(row.teacher, {"questions": {}})
         elif row.section_type == "R":
             if row.question_type == "NPS":
                 _add_recommendation_response(section, row.answer_value)
             continue
         else:
-            teacher = row.teacher.title() if row.teacher else row.teacher
             if "questions" not in section:
                 section = sections[row.section_name] = {"questions": {}}
             container = section
 
-        _build_question(container, row, teacher, program, options, seen_submissions)
+        _build_question(container, row, program, options, seen_submissions)
 
     return sections, names_by_type
 
@@ -296,7 +294,7 @@ def _attach_summaries(session: Session, survey_id: int, sections: Dict[str, Any]
                 .get("modules", {})
                 .get(row.module_name, {})
                 .get("teachers", {})
-                .get(summary.teacher.title() if summary.teacher else None, {})
+                .get(summary.teacher, {})
                 .get("questions", {})
                 .get(summary.question_id)
             )

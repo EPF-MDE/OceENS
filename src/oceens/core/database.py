@@ -7,6 +7,7 @@ from fastapi import Depends
 from sqlalchemy import text
 from sqlmodel import SQLModel, create_engine, Session, select
 
+from oceens.core.teacher_names import normalise_stored_teacher_names
 from oceens.models import User
 
 logger = logging.getLogger("uvicorn.error")
@@ -77,6 +78,7 @@ def migrate_added_columns():
 def create_db_and_tables():
     SQLModel.metadata.create_all(engine)
     migrate_added_columns()
+    normalise_stored_teacher_names(engine)
 
 def get_session() -> Session:
     with Session(engine) as session:

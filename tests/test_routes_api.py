@@ -296,9 +296,9 @@ def test_the_csv_export():
         "answer_value",
         f"{survey};;Web;Zoé Roy;{satisfied};1;Oui;Yes;True;1;Oui",
         f"{survey};;Web;Zoé Roy;{section};QCU_Attendance;3;Présent ?;Present?;3;Toujours;Always;;1;Toujours",
-        f"{survey};Maths;Algo;éric blanc;{satisfied};1;Oui;Yes;True;1;Oui",
-        f"{survey};Maths;Algo;éric blanc;{satisfied};2;Non;No;False;4;Non",
-        f"{survey};Maths;Algo;éric blanc, Zoé Roy;{satisfied};1;Oui;Yes;True;1;Oui",
+        f"{survey};Maths;Algo;Éric Blanc;{satisfied};1;Oui;Yes;True;1;Oui",
+        f"{survey};Maths;Algo;Éric Blanc;{satisfied};2;Non;No;False;4;Non",
+        f"{survey};Maths;Algo;Éric Blanc, Zoé Roy;{satisfied};1;Oui;Yes;True;1;Oui",
     ]
 
 

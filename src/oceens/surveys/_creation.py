@@ -3,6 +3,7 @@ from dataclasses import dataclass
 
 from sqlmodel import Session, delete, select
 
+from oceens.core.teacher_names import stored_teacher_name
 from oceens.models import Module, Respondent, Submission, Survey, User
 from oceens.surveys._errors import SurveyError
 from oceens.surveys._survey import CLOSED, DRAFT
@@ -69,7 +70,7 @@ def create_survey(session: Session, new: NewSurvey) -> CreatedSurvey:
                 Module(
                     name=module.name,
                     teacher=(
-                        ", ".join(teacher.title() for teacher in module.teachers)
+                        ", ".join(stored_teacher_name(teacher) for teacher in module.teachers)
                         if module.teachers
                         else None
                     ),

@@ -1,6 +1,7 @@
 import pytest
 from sqlmodel import Session, SQLModel, create_engine
 
+from oceens.core.teacher_names import normalise_stored_teacher_names
 from oceens.dashboards import SurveyFilters, teacher_satisfaction
 from oceens.models import Answer, Module, Option, Program, Question, Submission, Survey
 
@@ -35,6 +36,7 @@ def session():
         answers(session, 2, "éric blanc", YES)
         answers(session, 3, "Anna Dupont", YES)
         session.commit()
+        normalise_stored_teacher_names(session.get_bind())
         yield session
 
 

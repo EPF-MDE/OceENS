@@ -5,6 +5,7 @@ import pandas as pd
 from sqlmodel import Session, select
 
 from oceens.core.database import engine
+from oceens.core.teacher_names import stored_teacher_name
 from oceens.models import Answer, Module, Option, Program, Question, Section, Submission, Survey
 
 TEMPLATE_ID = 1
@@ -79,7 +80,7 @@ def save_answer(session, submission_id, question, evaluated, option_id=None, val
         option_id=option_id,
         value=value,
         module_id=evaluated.module_id,
-        teacher=evaluated.teacher.title() if evaluated.teacher is not None else None,
+        teacher=stored_teacher_name(evaluated.teacher),
     ))
 
 
@@ -151,7 +152,7 @@ def import_modules(session, syllabus_file, survey_id):
     for _, row in pd.read_excel(syllabus_file).iterrows():
         module = Module(
             name=row["name"].strip(),
-            teacher=row["teachers"].strip(),
+            teacher=stored_teacher_name(row["teachers"].strip()),
             ue=row["ue"].strip(),
             one_teacher_in_list=int(row["one_teacher_in_list"]),
             survey_id=survey_id,
