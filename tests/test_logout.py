@@ -6,13 +6,20 @@ from fastapi import Request
 
 from oceens import llm_catalog
 from oceens.core import auth
+from oceens.main import create_app
 from tests.seeded_app import ADMIN, Client, seeded_database, sign_in
+from tests.sign_in_configurations import ENTRA
 
 
 @pytest.fixture(autouse=True)
 def database():
     with seeded_database():
         yield
+
+
+@pytest.fixture
+def entra_app():
+    return create_app(auth.read_sign_in_settings({**ENTRA, "ALLOWED_DOMAINS": "epf.fr"}))
 
 
 def with_cookie(value):
@@ -23,6 +30,17 @@ def with_cookie(value):
 
 def is_signed_in(client):
     return client.get("/").status_code == 307
+
+
+def test_the_entra_logout_only_touches_the_session_cookie(entra_app):
+    session = {"user": {"email": "lea@epf.fr"}}
+    request = Request({"type": "http", "headers": [(b"cookie", b"session_token=x")], "session": session, "app": entra_app})
+
+    answer = asyncio.run(auth.logout(request))
+
+    assert session == {}
+    assert "/test-tenant/oauth2/v2.0/logout?" in answer.headers["location"]
+    assert "set-cookie" not in answer.headers
 
 
 def test_a_copy_of_the_cookie_is_worth_nothing_after_the_logout():
@@ -52,14 +70,16 @@ def test_a_request_still_running_does_not_undo_the_logout(monkeypatch):
     assert not is_signed_in(with_cookie(cookie))
 
 
-def test_an_entra_session_ends_at_the_logout_too(monkeypatch):
+def test_an_entra_session_ends_at_the_logout_too(monkeypatch, entra_app):
     token = {"access_token": "x"}
     msal_app = SimpleNamespace(acquire_token_by_authorization_code=lambda **_: token)
     graph = SimpleNamespace(json=lambda: {"mail": ADMIN, "displayName": "Admin"})
-    monkeypatch.setattr(auth, "_build_msal_app", lambda: msal_app)
+    monkeypatch.setattr(auth, "_build_msal_app", lambda _: msal_app)
     monkeypatch.setattr(auth.requests, "get", lambda *_, **__: graph)
     session = {}
-    request = Request({"type": "http", "headers": [], "query_string": b"code=x", "session": session})
+    request = Request({
+        "type": "http", "headers": [], "query_string": b"code=x", "session": session, "app": entra_app,
+    })
     asyncio.run(auth.auth_callback(request))
     copy = dict(session)
     assert copy["user"] == {"name": "Admin", "email": ADMIN}

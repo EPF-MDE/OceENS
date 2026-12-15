@@ -276,3 +276,17 @@ def test_without_posthog_settings_nothing_is_sent_and_the_failure_is_filed(
 
     assert summary_row.http_status == 500
     assert posthog_stub.received == []
+
+
+def test_the_daemon_refuses_an_invalid_sign_in_configuration(monkeypatch):
+    started = []
+    monkeypatch.setenv("AUTH_MODE", "staging")
+    monkeypatch.setattr(production_signals, "start", started.append)
+    monkeypatch.setattr(daemon, "run", started.append)
+    monkeypatch.setattr(daemon.atexit, "register", started.append)
+
+    with pytest.raises(SystemExit) as refusal:
+        daemon.main()
+
+    assert refusal.value.code == 1
+    assert started == []

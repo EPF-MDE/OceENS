@@ -4,6 +4,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from oceens import surveys
+from oceens.core.auth import sign_in_settings
 from oceens.core.database import SessionDep
 from oceens.core.security import can_manage_survey, require_roles
 
@@ -45,7 +46,9 @@ def add_survey_students(
         return error
 
     try:
-        added = surveys.add_students(session, survey_id, body.emails)
+        added = surveys.add_students(
+            session, survey_id, body.emails, sign_in_settings(request).account_domains
+        )
     except surveys.SurveyError as refusal:
         if refusal.reason == "invalid_emails":
             return JSONResponse(

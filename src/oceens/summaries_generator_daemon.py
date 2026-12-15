@@ -10,6 +10,7 @@ from requests.exceptions import RequestException
 from sqlmodel import Session, select
 
 from oceens import production_signals
+from oceens.core.auth import read_sign_in_settings
 from oceens.core.database import engine
 from oceens.models import Answer, LLMProvider, Prompt, Submission, Summary
 from oceens.llm import (
@@ -266,6 +267,7 @@ def work_on_summary(session, summary_row, http_session, md, checked_models, sign
 
 
 def main():
+    read_sign_in_settings()
     logging.basicConfig(
         level=logging.INFO,
         format="%(levelname)s:     %(message)s",

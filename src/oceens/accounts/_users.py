@@ -1,3 +1,4 @@
+from collections.abc import Collection
 import re
 
 from sqlmodel import Session, delete, func, select
@@ -28,8 +29,8 @@ def list_users(session: Session) -> list[dict]:
     ]
 
 
-def create_user(session: Session, email: str) -> User:
-    email = clean_email(email)
+def create_user(session: Session, email: str, allowed_domains: Collection[str]) -> User:
+    email = clean_email(email, allowed_domains)
     if session.exec(select(User).where(func.lower(User.mail) == email)).first():
         raise AccountError("user_exists")
 

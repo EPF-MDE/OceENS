@@ -1,8 +1,3 @@
-import json
-import os
-import subprocess
-import sys
-
 import pytest
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, SQLModel, create_engine, select, text
@@ -10,7 +5,11 @@ from sqlmodel import Session, SQLModel, create_engine, select, text
 from oceens.accounts import (
     AccountError, clean_email, create_user, list_users, replace_roles,
 )
+from oceens.core.auth import read_sign_in_settings
 from oceens.models import Program, Role, User
+from tests.sign_in_configurations import DEV, ENTRA
+
+EPF = ["epf.fr", "epfedu.fr"]
 
 
 @pytest.fixture
@@ -45,7 +44,7 @@ def refuse_new_roles(session):
 
 
 def test_an_email_is_trimmed_and_lowercased():
-    assert clean_email("  Lea.Martin@EPFEDU.fr ") == "lea.martin@epfedu.fr"
+    assert clean_email("  Lea.Martin@EPFEDU.fr ", EPF) == "lea.martin@epfedu.fr"
 
 
 @pytest.mark.parametrize("raw", [
@@ -53,54 +52,35 @@ def test_an_email_is_trimmed_and_lowercased():
 ])
 def test_an_email_that_is_malformed_or_from_another_domain_is_refused(raw):
     with pytest.raises(AccountError) as refusal:
-        clean_email(raw)
+        clean_email(raw, EPF)
     assert refusal.value.reason == "invalid_email"
 
 
-DOMAINS_PROBE = """
-import json
-from oceens.accounts import AccountError, clean_email
-from oceens.core.auth import sign_in_settings
-
-def accepted(email):
+def accepts(email, domains):
     try:
-        return bool(clean_email(email))
+        return bool(clean_email(email, domains))
     except AccountError:
         return False
 
-print("RESULT", json.dumps([
-    [domain for domain in ("epf.fr", "epfedu.fr", "example.com") if accepted("lea@" + domain)],
-    [domain for domain in sign_in_settings.allowed_domains if domain],
-]))
-"""
-EPF = ["epf.fr", "epfedu.fr"]
 
-
-@pytest.mark.parametrize("mode, allowed_domains, entered, signing_in", [
-    ("dev", None, EPF, EPF),
-    ("entra", None, EPF, []),
-    ("dev", "", [], EPF),
-    ("entra", "", [], []),
-    ("entra", " Example.COM ,", ["example.com"], [" Example.COM "]),
+@pytest.mark.parametrize("configuration, allowed_domains, entered, signing_in", [
+    (DEV, None, EPF, EPF),
+    (ENTRA, None, EPF, []),
+    (DEV, "", [], EPF),
+    (ENTRA, "", [], []),
+    (ENTRA, " Example.COM ,", ["example.com"], [" Example.COM "]),
 ])
 def test_an_entered_email_and_a_sign_in_fall_back_to_different_domains(
-    tmp_path, mode, allowed_domains, entered, signing_in
+    configuration, allowed_domains, entered, signing_in
 ):
-    env = {name: value for name, value in os.environ.items() if name != "ALLOWED_DOMAINS"}
-    env |= {
-        "AUTH_MODE": mode, "LOCAL_DATABASE_DIR": str(tmp_path), "PYTHON_DOTENV_DISABLED": "1",
-        "ENTRA_CLIENT_ID": "test-client", "ENTRA_CLIENT_SECRET": "test-secret",
-        "ENTRA_TENANT_ID": "test-tenant", "SECRET_KEY": "test-key",
-    }
     if allowed_domains is not None:
-        env["ALLOWED_DOMAINS"] = allowed_domains
-    result = subprocess.run(
-        [sys.executable, "-c", DOMAINS_PROBE],
-        env=env, capture_output=True, text=True, timeout=120,
-    )
-    assert result.returncode == 0, result.stderr
-    [line] = [line for line in result.stdout.splitlines() if line.startswith("RESULT ")]
-    assert json.loads(line.removeprefix("RESULT ")) == [entered, signing_in]
+        configuration = {**configuration, "ALLOWED_DOMAINS": allowed_domains}
+    settings = read_sign_in_settings(configuration)
+    assert [
+        domain for domain in ("epf.fr", "epfedu.fr", "example.com")
+        if accepts(f"lea@{domain}", settings.account_domains)
+    ] == entered
+    assert [domain for domain in settings.allowed_domains if domain] == signing_in
 
 
 def test_users_are_listed_with_their_roles_and_a_name_drawn_from_their_email(session):
@@ -117,7 +97,7 @@ def test_users_are_listed_with_their_roles_and_a_name_drawn_from_their_email(ses
 
 
 def test_a_new_user_is_a_student(session):
-    user = create_user(session, " New@EPF.fr ")
+    user = create_user(session, " New@EPF.fr ", EPF)
     assert (user.user_id, user.mail) == (3, "new@epf.fr")
     assert saved(session)["new@epf.fr"] == ["student"]
 
@@ -128,7 +108,7 @@ def test_a_new_user_is_a_student(session):
 def test_a_user_that_is_refused_is_not_saved(session, email, reason):
     before = saved(session)
     with pytest.raises(AccountError) as refusal:
-        create_user(session, email)
+        create_user(session, email, EPF)
     assert refusal.value.reason == reason
     assert saved(session) == before
 
@@ -137,7 +117,7 @@ def test_a_user_whose_role_cannot_be_saved_is_not_saved_either(session):
     before = saved(session)
     refuse_new_roles(session)
     with pytest.raises(IntegrityError):
-        create_user(session, "new@epf.fr")
+        create_user(session, "new@epf.fr", EPF)
     session.commit()
     assert saved(session) == before
 

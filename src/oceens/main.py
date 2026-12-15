@@ -14,7 +14,9 @@ from starlette.middleware.sessions import SessionMiddleware
 import uvicorn
 
 from oceens import production_signals
-from oceens.core.auth import SESSION_IDLE_SECONDS, is_ended, router as auth_router, sign_in_settings
+from oceens.core.auth import (
+    SESSION_IDLE_SECONDS, SignInSettings, dev_router, entra_router, is_ended, read_sign_in_settings,
+)
 from oceens.core.database import create_db_and_tables, engine
 from oceens.core.dependencies import logger
 from oceens.core.security import AccessRefused
@@ -108,12 +110,13 @@ async def lifespan(app: FastAPI):
     signals.shutdown()
 
 
-def create_app():
+def create_app(sign_in_settings: SignInSettings) -> FastAPI:
     app = FastAPI(
         title="OceENS",
         description="Système de gestion et de connexion pour étudiants, professeurs et admins",
         lifespan=lifespan,
     )
+    app.state.sign_in_settings = sign_in_settings
     production_signals.read_settings()
     app.state.production_signals = production_signals.ProductionSignals()
 
@@ -153,7 +156,7 @@ def create_app():
             return RedirectResponse(url="/", status_code=303)
         return response
 
-    app.include_router(auth_router)
+    app.include_router(dev_router if sign_in_settings.is_dev else entra_router)
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
@@ -173,7 +176,7 @@ def create_app():
     return app
 
 
-app = create_app()
+app = create_app(read_sign_in_settings())
 
 
 SERVER_OPTIONS = {"host": "0.0.0.0", "port": 8000}

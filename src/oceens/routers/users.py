@@ -3,6 +3,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from oceens import accounts
 from oceens.accounts import AccountError
+from oceens.core.auth import sign_in_settings
 from oceens.core.database import SessionDep
 from oceens.core.security import admin_only
 from typing import List
@@ -31,7 +32,7 @@ def create_user(request: Request, body: UserCreate, session: SessionDep):
     que l'inscription des étudiants), refuse les doublons.
     """
     try:
-        user = accounts.create_user(session, body.email)
+        user = accounts.create_user(session, body.email, sign_in_settings(request).account_domains)
     except AccountError as refusal:
         if refusal.reason == "user_exists":
             return JSONResponse(

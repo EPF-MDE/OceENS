@@ -1,3 +1,4 @@
+from collections.abc import Collection
 from dataclasses import dataclass
 
 from sqlmodel import Session, func, select
@@ -36,9 +37,11 @@ def list_students(session: Session, survey_id: int) -> list[SurveyStudent]:
     ]
 
 
-def add_students(session: Session, survey_id: int, emails: list[str]) -> AddedStudents:
+def add_students(
+    session: Session, survey_id: int, emails: list[str], allowed_domains: Collection[str]
+) -> AddedStudents:
     get_survey(session, survey_id)
-    emails = _clean_emails(emails)
+    emails = _clean_emails(emails, allowed_domains)
     try:
         users = session.exec(select(User).where(func.lower(User.mail).in_(emails))).all()
         users_by_email = {user.mail.casefold(): user for user in users}
@@ -92,14 +95,14 @@ def remove_student(session: Session, survey_id: int, email: str) -> None:
         raise
 
 
-def _clean_emails(raw_emails: list[str]) -> list[str]:
+def _clean_emails(raw_emails: list[str], allowed_domains: Collection[str]) -> list[str]:
     emails = []
     invalid = []
     for raw in raw_emails:
         if not raw.strip():
             continue
         try:
-            emails.append(clean_email(raw))
+            emails.append(clean_email(raw, allowed_domains))
         except AccountError:
             invalid.append(raw.strip())
     if invalid:

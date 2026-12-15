@@ -7,6 +7,8 @@ from oceens.surveys import (
     AddedStudents, SurveyError, SurveyStudent, add_students, list_students, remove_student,
 )
 
+EPF = ["epf.fr", "epfedu.fr"]
+
 
 @pytest.fixture
 def session(tmp_path):
@@ -57,7 +59,7 @@ def test_students_are_listed_by_email_with_whether_they_answered(session):
 
 @pytest.mark.parametrize("act", [
     lambda session: list_students(session, 99),
-    lambda session: add_students(session, 99, ["bad"]),
+    lambda session: add_students(session, 99, ["bad"], EPF),
     lambda session: remove_student(session, 99, "tom@epf.fr"),
 ])
 def test_an_unknown_survey_is_refused(session, act):
@@ -67,7 +69,7 @@ def test_an_unknown_survey_is_refused(session, act):
 
 
 def test_adding_students_creates_the_missing_accounts_and_invites_each_once(session):
-    added = add_students(session, 1, [" LEA@epf.fr", "zoe@epf.fr", "new@epf.fr", "NEW@epf.fr ", " "])
+    added = add_students(session, 1, [" LEA@epf.fr", "zoe@epf.fr", "new@epf.fr", "NEW@epf.fr ", " "], EPF)
     assert added == AddedStudents(added=2, already_assigned=1, users_created=1)
     assert saved(session) == (
         [(1, "tom@epf.fr"), (2, "Lea@epf.fr"), (3, None), (4, "zoe@epf.fr"), (5, "new@epf.fr")],
@@ -76,7 +78,7 @@ def test_adding_students_creates_the_missing_accounts_and_invites_each_once(sess
 
 
 def test_an_added_student_has_not_answered_and_an_answer_is_kept(session):
-    add_students(session, 1, ["lea@epf.fr", "zoe@epf.fr"])
+    add_students(session, 1, ["lea@epf.fr", "zoe@epf.fr"], EPF)
     assert {student.mail: student.has_answered for student in list_students(session, 1)} == {
         "Lea@epf.fr": True, "tom@epf.fr": False, "zoe@epf.fr": False,
     }
@@ -90,7 +92,7 @@ def test_an_added_student_has_not_answered_and_an_answer_is_kept(session):
 def test_a_list_with_an_invalid_email_or_none_at_all_is_refused_whole(session, emails, reason, invalid):
     before = saved(session)
     with pytest.raises(SurveyError) as refusal:
-        add_students(session, 1, emails)
+        add_students(session, 1, emails, EPF)
     assert (refusal.value.reason, refusal.value.emails) == (reason, invalid)
     assert saved(session) == before
 
@@ -99,7 +101,7 @@ def test_students_are_added_all_or_none(session):
     before = saved(session)
     refuse(session, "INSERT")
     with pytest.raises(IntegrityError):
-        add_students(session, 1, ["new@epf.fr"])
+        add_students(session, 1, ["new@epf.fr"], EPF)
     assert saved(session) == before
     assert len(list_students(session, 1)) == 2
 
