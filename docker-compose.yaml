@@ -7,6 +7,10 @@ services:
       - "8000:8000"
     env_file:
       - .env
+    environment:
+      # Dans le conteneur, la base est toujours dans le montage ci-dessous : la
+      # valeur du .env, que `env_file` transmet aussi, est un chemin de l'hôte.
+      LOCAL_DATABASE_DIR: /app/database
     volumes:
       - ${LOCAL_DATABASE_DIR:-./database}:/app/database
       # Les CSV de seed vivent dans le paquet. Ce montage suppose l'installation
