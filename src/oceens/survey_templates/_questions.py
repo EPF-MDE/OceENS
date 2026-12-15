@@ -1,6 +1,6 @@
-from sqlmodel import Session
+from sqlmodel import Session, delete
 
-from oceens.models import Question, Section, Template
+from oceens.models import Option, Question, Section, Template
 from oceens.survey_templates._errors import TemplateError
 from oceens.survey_templates._rules import get_section, refuse_active, refuse_answered
 
@@ -40,6 +40,7 @@ def save_question(
 def delete_question(session: Session, question_id: int) -> None:
     question = _editable_question(session, question_id)
     try:
+        session.exec(delete(Option).where(Option.question_id == question_id))
         session.delete(question)
         session.commit()
     except Exception:

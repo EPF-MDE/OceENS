@@ -115,7 +115,7 @@ def test_replacing_a_draft_survey():
         ("users", 8): {"user_id": 8, "mail": "new@epfedu.fr"},
         ("respondents", 7, 6): {"survey_id": 7, "user_id": 6},
         ("respondents", 7, 8): {"survey_id": 7, "user_id": 8},
-    }, {}, {("surveys", 3)})
+    }, {}, {("surveys", 3), ("modules", 5), ("respondents", 3, 5)})
 
 
 def test_creating_a_survey_without_students():
@@ -574,12 +574,12 @@ QUESTION = {"question_type": "NPS", "language": "en", "text_fr": "Neuve ?", "tex
       {}, set())),
     ("PUT", "sections/3", SECTION, {},
      ({}, {("sections", 3): {"name": "Neuve", "order": 3, "section_type": "ME"}}, set())),
-    ("DELETE", "sections/3", {}, {}, ({}, {}, {("sections", 3)})),
+    ("DELETE", "sections/3", {}, {}, ({}, {}, {("sections", 3), ("questions", 4), ("options", 4)})),
     ("POST", "questions", QUESTION | {"section_id": 3}, {"question_id": 6},
      ({("questions", 6): QUESTION | {"question_id": 6, "section_id": 3, "is_optional": True}}, {}, set())),
     ("PUT", "questions/4", QUESTION | {"is_optional": "0"}, {},
      ({}, {("questions", 4): QUESTION | {"is_optional": False}}, set())),
-    ("DELETE", "questions/4", {}, {}, ({}, {}, {("questions", 4)})),
+    ("DELETE", "questions/4", {}, {}, ({}, {}, {("questions", 4), ("options", 4)})),
 ])
 def test_editing_a_template(inactive_template, method, path, data, answered, changed):
     changes = Changes()

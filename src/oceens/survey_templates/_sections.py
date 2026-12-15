@@ -1,6 +1,6 @@
-from sqlmodel import Session, select
+from sqlmodel import Session, delete, select
 
-from oceens.models import Question, Section, Template
+from oceens.models import Option, Question, Section, Template
 from oceens.survey_templates._rules import (
     get_section, get_template, refuse_active, refuse_answered,
 )
@@ -37,11 +37,13 @@ def save_section(
 def delete_section(session: Session, section_id: int) -> None:
     section = get_section(session, section_id)
     refuse_active(session.get(Template, section.template_id))
-    refuse_answered(
-        session,
-        session.exec(select(Question.question_id).where(Question.section_id == section_id)).all(),
-    )
+    question_ids = session.exec(
+        select(Question.question_id).where(Question.section_id == section_id)
+    ).all()
+    refuse_answered(session, question_ids)
     try:
+        session.exec(delete(Option).where(Option.question_id.in_(question_ids)))
+        session.exec(delete(Question).where(Question.question_id.in_(question_ids)))
         session.delete(section)
         session.commit()
     except Exception:

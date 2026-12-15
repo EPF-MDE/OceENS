@@ -44,6 +44,13 @@ def session(tmp_path):
         yield session
 
 
+@pytest.fixture
+def unanswered_draft(session):
+    for row in (session.get(Answer, 2), session.get(Submission, 2), session.get(Summary, 2)):
+        session.delete(row)
+    session.commit()
+
+
 def saved(session, *columns):
     with Session(session.get_bind()) as fresh:
         return sorted(fresh.exec(select(*columns)).all())
@@ -151,16 +158,29 @@ def test_a_survey_that_differs_by_one_field_is_accepted(session, field, value):
     create_survey(session, new_survey(**{"semester": "S1", field: value}))
 
 
-def test_a_draft_is_replaced_under_a_new_id_and_its_modules_stay(session):
-    created = create_survey(session, new_survey(program="MECA", semester="S1"))
+def test_a_draft_is_replaced_under_a_new_id_and_takes_its_rows_with_it(session, unanswered_draft):
+    created = create_survey(session, new_survey(
+        program="MECA", semester="S1", students=["lea@epf.fr"],
+        modules=[NewModule(ue="Langues", name="Latin", teachers=[])]))
     assert created.survey_id == 3
     assert saved(session, Survey.survey_id) == [1, 3]
-    assert (4, 2) in saved(session, Module.module_id, Module.survey_id)
-    assert (2, 2) in saved(session, Respondent.survey_id, Respondent.user_id)
+    assert saved(session, Module.module_id, Module.survey_id) == [(1, 1), (2, 1), (3, 1), (5, 3)]
+    assert saved(session, Respondent.survey_id, Respondent.user_id) == [(1, 1), (1, 2), (1, 3), (3, 1)]
 
 
-def test_a_creation_that_fails_leaves_everything_as_it_was(session):
-    refuse(session, "INSERT", "respondents")
+def test_a_draft_that_was_answered_is_not_replaced(session):
+    before = everything(session)
+    with pytest.raises(SurveyError) as refusal:
+        create_survey(session, new_survey(program="MECA", semester="S1"))
+    assert refusal.value.reason == "survey_exists"
+    assert everything(session) == before
+
+
+@pytest.mark.parametrize("write, table", [
+    ("INSERT", "respondents"), ("DELETE", "modules"), ("DELETE", "respondents"), ("DELETE", "surveys"),
+])
+def test_a_creation_that_fails_leaves_everything_as_it_was(session, unanswered_draft, write, table):
+    refuse(session, write, table)
     before = everything(session)
     with pytest.raises(IntegrityError):
         create_survey(session, new_survey(
