@@ -1,0 +1,169 @@
+from fastapi import APIRouter, Form, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+
+from oceens import llm_catalog
+from oceens.core.database import SessionDep
+from oceens.core.dependencies import templates
+from oceens.routers.llm._access import is_admin
+from oceens.services.llm_costs import format_amount, format_cost
+from oceens.core.settings_store import USD_TO_EUR_KEY, get_usd_to_eur, set_setting
+
+backend_router = APIRouter(tags=["Backend"], prefix="/backend")
+
+
+_REFUSALS = {
+    "reversed_range": "fourchette_inversee",
+    "unknown_provider": "fournisseur_introuvable",
+    "unknown_price": "introuvable",
+    "price_exists": "tarif_deja_defini",
+}
+
+
+@backend_router.get("/llm/prices", response_class=HTMLResponse)
+def backend_prices(request: Request, session: SessionDep):
+    """Liste la grille tarifaire, tous fournisseurs confondus."""
+    if not is_admin(request, session):
+        return RedirectResponse(url="/")
+
+    rows = [
+        {
+            "price": item.price,
+            "provider_name": (
+                item.provider.name
+                if item.provider
+                else "Tous les fournisseurs"
+            ),
+            "flat_label": (
+                format_cost(item.price.flat_cost_min, item.price.flat_cost_max)
+                if item.price.flat_cost_max
+                else "—"
+            ),
+            "input_label": format_amount(item.price.input_price_per_mtok),
+            "output_label": format_amount(item.price.output_price_per_mtok),
+        }
+        for item in llm_catalog.list_prices(session)
+    ]
+
+    return templates.TemplateResponse(request, "backend/llm/prices.html", {
+        "request": request,
+        "prices": rows,
+        "providers": [item.provider for item in llm_catalog.list_providers(session)],
+        "usd_to_eur": get_usd_to_eur(session),
+    })
+
+
+def _parse_amount(value):
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return 0.0
+    try:
+        parsed = float(text.replace(",", "."))
+    except ValueError:
+        return None
+    return parsed if parsed >= 0 else None
+
+
+@backend_router.post("/llm/settings/rate")
+def save_rate(request: Request, session: SessionDep, usd_to_eur: str = Form(...)):
+    """Enregistre le taux de conversion dollar → euro.
+
+    Le taux ne s'applique qu'aux saisies futures : les tarifs déjà convertis
+    restent inchangés, pour qu'un coût déjà constaté ne bouge pas
+    rétroactivement.
+    """
+    if not is_admin(request, session):
+        return RedirectResponse(url="/", status_code=403)
+
+    rate = _parse_amount(usd_to_eur)
+    if not rate:
+        return RedirectResponse(
+            url="/backend/llm/prices?error=taux_invalide", status_code=303
+        )
+
+    set_setting(
+        session,
+        USD_TO_EUR_KEY,
+        rate,
+        description="Taux dollar → euro appliqué aux tarifs saisis en dollars.",
+    )
+    return RedirectResponse(url="/backend/llm/prices?success=taux_enregistre", status_code=303)
+
+
+@backend_router.post("/llm/prices/save")
+def save_price(
+    request: Request,
+    session: SessionDep,
+    model: str = Form(...),
+    flat_cost_min: str = Form("0"),
+    flat_cost_max: str = Form("0"),
+    input_price_per_mtok: str = Form("0"),
+    output_price_per_mtok: str = Form("0"),
+    currency: str = Form("EUR"),
+    provider_id: str = Form(""),
+    note: str = Form(""),
+    price_id: str = Form(""),
+):
+    """Crée ou met à jour un tarif, en convertissant en euros si besoin.
+
+    Un seul point d'entrée pour les deux opérations : le formulaire de création
+    et celui d'édition ne diffèrent que par la présence de `price_id`, et les
+    règles de validation sont identiques.
+    """
+    if not is_admin(request, session):
+        return RedirectResponse(url="/", status_code=403)
+
+    model = (model or "").strip()
+    if not model:
+        return RedirectResponse(
+            url="/backend/llm/prices?error=modele_requis", status_code=303
+        )
+
+    amounts = {
+        "flat_min": _parse_amount(flat_cost_min),
+        "flat_max": _parse_amount(flat_cost_max),
+        "input_per_mtok": _parse_amount(input_price_per_mtok),
+        "output_per_mtok": _parse_amount(output_price_per_mtok),
+    }
+    if any(value is None for value in amounts.values()):
+        return RedirectResponse(
+            url="/backend/llm/prices?error=montant_invalide", status_code=303
+        )
+
+    try:
+        price_amounts = llm_catalog.PriceAmounts(**amounts)
+        provider = int(provider_id) if provider_id.strip() else None
+        if provider is not None:
+            llm_catalog.get_provider(session, provider)
+        llm_catalog.save_price(
+            session,
+            model=model,
+            amounts=price_amounts,
+            currency=currency,
+            provider_id=provider,
+            note=note.strip(),
+            price_id=int(price_id) if price_id.strip() else None,
+        )
+    except llm_catalog.CatalogError as refusal:
+        return RedirectResponse(
+            url=f"/backend/llm/prices?error={_REFUSALS[refusal.reason]}", status_code=303
+        )
+
+    return RedirectResponse(url="/backend/llm/prices?success=enregistre", status_code=303)
+
+
+@backend_router.post("/llm/prices/{price_id}/delete")
+def delete_price(request: Request, price_id: int, session: SessionDep):
+    """Supprime un tarif.
+
+    Sans verrou : contrairement à un fournisseur, un tarif n'est référencé par
+    aucune ligne. Le supprimer rend simplement les synthèses concernées non
+    chiffrables, ce qui est réversible en le recréant.
+    """
+    if not is_admin(request, session):
+        return RedirectResponse(url="/", status_code=403)
+
+    llm_catalog.delete_price(session, price_id)
+
+    return RedirectResponse(url="/backend/llm/prices?success=supprime", status_code=303)

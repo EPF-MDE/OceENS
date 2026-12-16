@@ -1,0 +1,102 @@
+{% if auth_mode == "dev" %}
+{% set dev_banner_user = user if (user is defined and user) else request.session.get("user") %}
+<div class="dev-mode-banner" role="status">
+  <strong>Mode développement : connexion sans authentification.</strong>
+  {% if dev_banner_user %}Connecté en tant que <code>{{ dev_banner_user.email }}</code>{% else %}Non connecté{% endif %}
+  · <a href="/dev/login">Changer d'utilisateur</a>
+  {% if not dev_login_key_set %}· accès ouvert à tous{% endif %}
+</div>
+{% endif %}
+<header class="site-header">
+  <div class="site-header__left">
+    <a class="site-header__brand" href="/" aria-label="Accueil OcéEns">
+      <img class="site-header__epf-logo" src="/static/img/epf_logo.png" alt="EPF Engineering School">
+      <span class="site-header__oceens" aria-label="OcéEns">
+        <span>Océ</span><span>Ens</span>
+      </span>
+    </a>
+
+    {% if header_title_fr is defined and header_title_fr %}
+    <span class="site-header__title">
+      <text class="text_fr">{{ header_title_fr }}</text>
+      {% if header_title_en is defined and header_title_en %}
+      <text class="text_en">{{ header_title_en }}</text>
+      {% endif %}
+    </span>
+    {% endif %}
+
+    {% if user is defined and user %}
+    <span class="site-header__account" title="{{ user.email }}">
+      <span class="site-header__account-dot" aria-hidden="true"></span>
+      <span class="site-header__account-label">
+        <text class="text_fr">Connecté :</text>
+        {% if header_show_language | default(false) %}
+        <text class="text_en">Signed in:</text>
+        {% endif %}
+      </span>
+      <span class="site-header__account-email">{{ user.email }}</span>
+    </span>
+    {% endif %}
+  </div>
+
+  <nav class="site-header__actions account-nav" aria-label="Actions du site">
+    {% include 'template_parts/part_theme_switcher.html' %}
+
+    {% if header_show_language | default(false) %}
+    {% include 'template_parts/part_language_selection.html' %}
+    {% endif %}
+
+    {% include 'template_parts/part_dashboard_navigation.html' %}
+
+    {% if header_back_url is defined and header_back_url %}
+    <a href="{{ header_back_url }}" class="site-header__button site-header__button--secondary">
+      <text class="text_fr">Retour</text>
+      {% if header_show_language | default(false) %}
+      <text class="text_en">Back</text>
+      {% endif %}
+    </a>
+    {% endif %}
+
+    {% if user is defined and user %}
+    <a href="/logout" class="site-header__button">
+      <text class="text_fr">Déconnexion</text>
+      {% if header_show_language | default(false) %}
+      <text class="text_en">Log out</text>
+      {% endif %}
+    </a>
+    {% endif %}
+  </nav>
+</header>
+
+<!--<script>
+  // Le bouton "Retour" ci-dessus (et le bouton retour du navigateur) font
+  // history.back() : la page d'arrivée est alors souvent restaurée depuis
+  // le cache du navigateur (bfcache) sans être redemandée au serveur, donc
+  // avec des données potentiellement obsolètes (ex : stats calculées entre
+  // temps sur la page visualisation). On force un vrai rechargement dans ce
+  // cas précis. Placé ici (header partagé par toutes les pages) pour ne pas
+  // dupliquer ce comportement page par page.
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) {
+      window.location.reload();
+    }
+  });
+</script>-->
+
+{% set survey_error = request.query_params.get("error") %}
+{% if survey_error in ("survey_access", "survey_not_found") %}
+{% include 'template_parts/part_show_notification.html' %}
+<script>
+  document.addEventListener('DOMContentLoaded', () => {
+    const messages = {
+      survey_access: "Vous n'avez pas accès à ce sondage.",
+      survey_not_found: "Ce sondage n'existe pas ou n'est plus disponible."
+    };
+    showNotification(messages[{{ survey_error | tojson }}], 'error');
+
+  const url = new URL(window.location.href);
+  url.searchParams.delete('error');
+  window.history.replaceState({}, '', url);
+  });
+</script>
+{% endif %}

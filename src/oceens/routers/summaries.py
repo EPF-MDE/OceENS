@@ -1,0 +1,135 @@
+from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse, RedirectResponse
+from pydantic import BaseModel
+from sqlmodel import delete, insert, select
+from oceens.core.database import SessionDep
+from oceens.models import Answer, Question, Submission, Summary
+from oceens.core.dependencies import logger
+from oceens.core import check_survey_access_and_status
+from oceens.core.security import get_role_scopes, require_roles
+
+router = APIRouter(tags=["API"], prefix="/api")
+
+
+class SummaryRequest(BaseModel):
+    prompt_id: int
+
+
+@router.post("/surveys/{survey_id}/generate-summaries")
+def generate_summaries(request: Request, survey_id: int, request_data: SummaryRequest, session: SessionDep):
+    """Prépare la file de synthèses LLM pour un sondage fermé.
+
+    Ne génère pas les synthèses directement : insère des lignes `Summary` avec
+    http_status=0 (en attente). C'est le daemon qui les traitera ensuite.
+    Passe le sondage en status=2 (génération en cours) pour verrouiller.
+    """
+    user,roles = require_roles(
+        request, session, ["admin", "program_manager", "facilitator"]
+    )
+    if user is None:
+        return JSONResponse(content={"error": "Accès refusé."}, status_code=403)
+
+    allowed_programs = get_role_scopes(roles, "program_manager")
+
+    survey, error_or_warning, _, _ = check_survey_access_and_status(
+        session, survey_id, roles, allowed_programs
+    )
+    if not survey:
+        return JSONResponse(
+            content={"error": error_or_warning["error"]},
+            status_code=error_or_warning["status_code"],
+        )
+    if survey.status == 2:
+        return JSONResponse(
+            content={"error": "Le sondage est déjà en cours de génération."},
+            status_code=409,
+        )
+    if survey.status != 0:
+        return JSONResponse(
+            content={"error": "Le sondage n'est pas fermé."},
+            status_code=409,
+        )
+
+    logger.info("GENERATE")
+
+
+    try:
+        prompt_id = request_data.prompt_id
+
+        survey.status=2
+        session.add(survey)
+
+        answers = session.exec(select(Answer.module_id,Answer.teacher,Answer.question_id)
+                .join(Submission,Submission.submission_id==Answer.submission_id)
+                .join(Question,Question.question_id==Answer.question_id)
+                .where(Submission.survey_id == survey_id, Question.question_type=="Question_ouverte")
+                .group_by(Answer.question_id,Answer.module_id,Answer.teacher)
+                ).all()
+
+        if not answers:
+            session.rollback()
+            return JSONResponse(
+                content={"error": "Aucune réponse dans ce sondage"},
+                status_code=409,
+            )
+
+        rows_to_insert = [{"survey_id":survey_id, "module_id":a[0], "teacher":a[1], "question_id":a[2], "prompt_id":prompt_id, "http_status":0, "summary_text":None, "metadata_text":None} for a in answers]
+        logger.info("Résumés à insérer : %s", rows_to_insert)
+
+        session.exec(insert(Summary),params=rows_to_insert)
+        session.commit()
+    except Exception as e:
+        session.rollback()
+        return JSONResponse(
+            content={"error": f"Impossible d'ajouter ces résumés. ({e})"},
+            status_code=409,
+        )
+
+    return JSONResponse(content={"message":"everything's fine !"}, status_code=200)
+
+
+@router.post("/surveys/{survey_id}/destroy-summaries")
+def destroy_summaries(request: Request, survey_id: int, session: SessionDep):
+    """Supprime toutes les synthèses d'un sondage et le rouvre (status=0).
+
+    Opération inverse de generate-summaries : vide la file `Summary` pour ce
+    sondage et remet son statut à fermé.
+    """
+    user,roles = require_roles(
+        request, session, ["admin", "program_manager", "facilitator"]
+    )
+    if user is None:
+        return JSONResponse(content={"error": "Accès refusé."}, status_code=403)
+
+    allowed_programs = get_role_scopes(roles, "program_manager")
+
+    survey, error_or_warning, _, _ = check_survey_access_and_status(
+        session, survey_id, roles, allowed_programs
+    )
+    if not survey:
+        return JSONResponse(
+            content={"error": error_or_warning["error"]},
+            status_code=error_or_warning["status_code"],
+        )
+
+    logger.info("DESTROY")
+
+    try:
+        survey.status=0
+        session.add(survey)
+
+        session.exec(delete(Summary)
+                .where(Summary.survey_id == survey_id)
+                )
+        session.commit()
+    except Exception as e:
+        session.rollback()
+        return JSONResponse(
+            content={"error": f"Impossible de retirer ces résumés. ({e})"},
+            status_code=500,
+        )
+
+    return RedirectResponse(
+        url=request.headers.get("referer","/").split('?')[0],
+        status_code=303,
+    )

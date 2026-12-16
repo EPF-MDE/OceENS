@@ -1,0 +1,108 @@
+# The architecture check, the lint, the comment count, the tests and the image
+# build, run on every push and every pull request. The architecture job is the
+# same two commands as locally, from a fresh checkout: an import that reaches
+# past a package's public surface, or a cycle between packages, fails the run.
+#
+# This workflow reports; it does not require. Making a check required is a
+# branch-protection setting of a repository, not something a branch can carry.
+name: Architecture
+
+on: [push, pull_request]
+
+jobs:
+  architecture:
+    name: architecture
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      # Both actions are pinned to an exact release: setup-uv stopped publishing
+      # a floating major tag after v7.6, and a tag that can vanish is not a pin.
+      # No python-version here -- setup-uv reads `.python-version`, so the
+      # interpreter stays declared in one place.
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.1.0
+        with:
+          enable-cache: true
+
+      # --frozen: the run resolves nothing. It installs what uv.lock pins, so a
+      # green run here means the same versions a contributor has locally.
+      - name: Install the project and its dev tools
+        run: uv sync --frozen
+
+      # tach reads the import graph statically; no application code is imported
+      # and no .env is needed, so the run touches neither database nor network.
+      - name: No private name reached from outside its package
+        run: uv run tach check
+
+      - name: No import cycle between packages
+        run: uv run python scripts/check_cycles.py
+
+  tests:
+    name: tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.1.0
+        with:
+          enable-cache: true
+
+      - name: Install the project and its dev tools
+        run: uv sync --frozen
+
+      # The PDF export and its tests drive a headless Chromium.
+      - name: Install Chromium
+        run: uv run playwright install --with-deps chromium
+
+      # No .env: tests/conftest.py sets AUTH_MODE=dev and a temporary database.
+      - name: Tests
+        run: uv run pytest
+
+  # The rules are in pyproject.toml ([tool.ruff.lint]), so `uv run ruff check`
+  # reads the same set locally.
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.1.0
+        with:
+          enable-cache: true
+
+      - name: Install the project and its dev tools
+        run: uv sync --frozen
+
+      - name: Lint
+        run: uv run ruff check
+
+  # A file may hold no more comments and docstrings than its entry in
+  # lint-rules/comments-baseline.json, and that entry only goes down.
+  comments:
+    name: comments
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.1.0
+        with:
+          enable-cache: true
+
+      # The script needs only the standard library, so no dependency is synced.
+      - name: No comment beyond the baseline
+        run: uv run --no-project python scripts/check_comments.py
+
+  # The image is built, never pushed: the job fails when the Dockerfile no
+  # longer builds from the repository.
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Build the container image
+        run: docker build --tag oceens:ci .

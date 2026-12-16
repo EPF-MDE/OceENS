@@ -5,12 +5,13 @@ This document serves as the authoritative guide for any agent (human or AI) work
 ## 1. Core Principles
 *   **Verification over Assumption**: Never assume a change works; prove it with `pytest` or command-line evidence.
 *   **Traceability**: Every significant architectural decision must be documented in `docs/adr/` or `GLOSSARY.md`.
-*   **Modular Integrity**: Business logic belongs in `services/`; routing logic belongs in `routers/`.
+*   **Modular Integrity**: Business logic belongs in its domain's package (`src/oceens/surveys/`, `src/oceens/accounts/`...), which knows nothing of HTTP (`docs/adr/0004-business-packages-know-nothing-of-http.md`); routing logic belongs in `src/oceens/routers/`.
 
 ## 2. The Golden Rules of OceENS Development
 1.  **Tests are Mandatory**: No feature is "Done" until a corresponding test exists and passes in `tests/`.
 2.  **Linting is Non-Negotiable**: All code must pass `ruff` checks before being considered for commit.
-3.  **Doc-Sync**: If you change `requirements.txt`, `.env`, or a function signature, update the documentation immediately.
+3.  **No Comments in Python**: `uv run python scripts/check_comments.py` must pass. Decisions go into `docs/adr/`, terms into `GLOSSARY.md`.
+4.  **Doc-Sync**: If you change `pyproject.toml` (then `uv lock`), `.env`, or a function signature, update the documentation immediately.
 
 ## 3. Workflow: The Main Flow (Idea $\to$ Ship)
 1.  **Exploration/Grilling**: Use `/grill-with-docs` to refine requirements and build a shared vocabulary in `GLOSSARY.md`.
@@ -39,5 +40,19 @@ If a session begins to go "sour" (e.g., increasing errors, hallucinated imports,
 ## 6. Developer Tools & Verification
 *   **Testing**: `pytest` (located in `tests/`)
 *   **Linting/Formatting**: `ruff`
-*   **Environment Management**: `venv-test/` (or local venv)
-*   **Launch Command**: `./launch.sh`
+*   **Environment Management**: `uv sync` (creates `.venv`)
+*   **Launch Command**: `uv run oceens` (`./launch.sh` on the server)
+
+## 7. Package Boundaries
+Machine-checked, so read `src/oceens/README.md` before adding a package or importing across one. The two commands: `uv run tach check` and `uv run python scripts/check_cycles.py`.
+
+## 8. Agent Skills
+
+### Issue Tracker
+Issues live in GitHub Issues on `EPF-MDE/OceENS` (always pass `-R EPF-MDE/OceENS` to `gh`). See `docs/agents/issue-tracker.md`.
+
+### Triage Labels
+Default vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain Docs
+Single-context: `GLOSSARY.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.

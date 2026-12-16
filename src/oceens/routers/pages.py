@@ -1,0 +1,351 @@
+from typing import List, Optional
+from fastapi import APIRouter, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from oceens.accounts import list_users
+from oceens.core.database import SessionDep
+from oceens.dashboards import SurveyBoard, SurveyFilters, student_surveys, survey_board, teacher_satisfaction
+from oceens.core.dependencies import templates
+from oceens.core.security import VALID_ROLES, can_duplicate_survey, check_role, get_allowed_campuses, get_campus_manager_program_codes, get_results_program_codes, get_student_dashboard_redirect, get_role_scopes, parse_role_scopes, require_roles, role_to_dashboard_slug, signed_in_user
+from oceens.services.helpers import get_dashboard_navigation
+from oceens.surveys import SurveyError, creation_form, get_survey
+
+router = APIRouter(tags=["Pages"])
+dashboard_router = APIRouter(tags=["Dashboard"], prefix="/dashboard")
+
+
+@router.get("/", response_class=HTMLResponse)
+async def index(request: Request, session: SessionDep):
+    """
+    Page d'accueil. Si l'utilisateur est déjà connecté avec un rôle
+    valide, redirection vers son dashboard. Sinon, affichage du login.
+    """
+    user, roles = signed_in_user(request, session)
+    if user:
+        slug = role_to_dashboard_slug(roles)
+        dashboard_url = f"/dashboard/{slug}"
+        survey_error = request.session.pop("survey_redirect_error", None)
+        survey_error_query = {
+            "access_denied": "survey_access",
+            "not_found": "survey_not_found",
+        }.get(survey_error)
+        if survey_error_query:
+            dashboard_url += f"?error={survey_error_query}"
+        return RedirectResponse(url=dashboard_url)
+    return templates.TemplateResponse(request=request, name="index.html")
+
+
+@dashboard_router.get("/survey-create", response_class=HTMLResponse)
+def surveys_create(
+    request: Request,
+    session: SessionDep,
+    duplicate_from: Optional[int] = None,
+):
+    """Page de création/paramétrage d'un sondage (admin, RP).
+
+    Le paramètre optionnel `duplicate_from` pré-remplit le formulaire à partir
+    d'un sondage existant (fonction de duplication).
+    """
+    user,roles = require_roles(request, session, ["admin", "program_manager"])
+    if user is None:
+        return RedirectResponse(url="/")
+
+    allowed_programs = get_role_scopes(roles, "program_manager")
+
+    if duplicate_from is not None:
+        if not check_role(roles, ["program_manager","admin"]):
+            return HTMLResponse(content="Accès refusé.", status_code=403)
+
+        try:
+            source_survey = get_survey(session, duplicate_from)
+        except SurveyError:
+            return HTMLResponse(content="Sondage source introuvable.", status_code=409)
+
+        if not can_duplicate_survey(roles, source_survey.program):
+            return HTMLResponse(content="Accès refusé.", status_code=403)
+
+    is_pure_admin = "admin" in roles and not any(
+        r.startswith("program_manager") for r in roles
+    )
+    is_unrestricted_admin = "admin" in roles and not allowed_programs
+
+    form = creation_form(
+        session,
+        None if is_unrestricted_admin else allowed_programs,
+        archived_templates=is_pure_admin,
+        duplicate_from=duplicate_from,
+    )
+
+    return templates.TemplateResponse(
+        request=request,
+        name="dashboard/survey_create.html",
+        context={
+            "request": request,
+            "survey_templates": form.templates,
+            "campus": {program.code: program.campus for program in form.programs},
+            "programs": form.programs,
+            "school_years": form.school_years,
+            "teachers_list": form.teachers,
+            "survey_prefill": form.prefill,
+            "user": user,
+        },
+    )
+
+
+@dashboard_router.get("/student", response_class=HTMLResponse)
+async def student_dashboard(request: Request, session: SessionDep):
+    """Dashboard étudiant : liste des sondages auxquels il est convié."""
+    user, roles = signed_in_user(request, session)
+    if not user:
+        return RedirectResponse(url="/")
+
+    dashboard_redirect = get_student_dashboard_redirect(roles)
+    if dashboard_redirect:
+        return RedirectResponse(url=dashboard_redirect)
+
+    board = student_surveys(session, user["email"])
+    context = {
+        "user": user,
+        "surveys": board.surveys,
+        "all_answered_or_closed": board.all_answered_or_closed,
+        "dashboard_navigation": get_dashboard_navigation(roles, "student"),
+    }
+    return templates.TemplateResponse(
+        request=request,
+        name="dashboard/student.html",
+        context=context,
+    )
+
+
+def _board_context(user: dict, board: SurveyBoard, filters: SurveyFilters) -> dict:
+    return {
+        "user": user,
+        "surveys": board.surveys,
+        "stats_by_survey": board.stats_by_survey,
+        "avg_stats": board.avg_stats,
+        "available_school_years": board.available_school_years,
+        "available_programs": board.available_programs,
+        "selected_school_year": filters.school_year or "",
+        "selected_semester": filters.semester or "",
+        "selected_program": filters.program or "",
+    }
+
+
+@dashboard_router.get("/program-manager", response_class=HTMLResponse)
+async def program_manager_dashboard(
+    request: Request,
+    session: SessionDep,
+    school_year: Optional[str] = None,
+    semester: Optional[str] = None,
+    program: Optional[str] = None,
+):
+    """Dashboard responsable de programme : sondages de ses filières.
+
+    Les paramètres optionnels (année, semestre, filière) filtrent la liste
+    affichée, dans la limite du périmètre de l'utilisateur.
+    """
+    user, roles = signed_in_user(request, session)
+    if not user:
+        return RedirectResponse(url="/")
+
+    if not check_role(roles, ["program_manager", "admin"]):
+        return RedirectResponse(url="/")
+
+    allowed_programs = get_role_scopes(roles, "program_manager")
+    filters = SurveyFilters(school_year, semester, program)
+    board = survey_board(session, allowed_programs, filters)
+
+    context = {
+        **_board_context(user, board, filters),
+        "programs": board.programs,
+        "allowed_programs":allowed_programs,
+        "can_view_survey_students": True,
+        "can_delete_survey": True,
+        "can_update_survey_status": True,
+        "can_duplicate_survey": True,
+        "can_generate_summaries":True,
+        "prompts": board.prompts,
+        "summaries": board.summaries,
+        "dashboard_navigation": get_dashboard_navigation(
+            roles, "program-manager"
+        ),
+    }
+
+    return templates.TemplateResponse(
+        request=request,
+        name="dashboard/program_manager.html",
+        context=context,
+    )
+
+
+@dashboard_router.get("/campus-manager", response_class=HTMLResponse)
+async def campus_manager_dashboard(
+    request: Request,
+    session: SessionDep,
+    school_year: Optional[str] = None,
+    semester: Optional[str] = None,
+    program: Optional[str] = None,
+):
+    """Dashboard direction de campus : sondages fermés avec répondants.
+
+    Ce rôle consulte les résultats à l'échelle du campus sans diffuser les
+    sondages (lien questionnaire et QR code masqués côté template).
+    """
+    user, roles = signed_in_user(request, session)
+    if not user:
+        return RedirectResponse(url="/")
+
+    if not check_role(roles, ["campus_manager"]):
+        return RedirectResponse(url="/")
+
+    allowed_campuses = get_allowed_campuses(roles)
+    program_codes = get_campus_manager_program_codes(session, roles)
+    filters = SurveyFilters(school_year, semester, program)
+    board = survey_board(session, program_codes, filters, results_only=True)
+
+    context = {
+        **_board_context(user, board, filters),
+        "allowed_campuses": allowed_campuses,
+        "can_view_survey_students": False,
+        "can_delete_survey": False,
+        "can_update_survey_status": False,
+        "can_duplicate_survey": False,
+        "can_generate_summaries": False,
+        "can_view_visualisation": True,
+        "can_export_survey": True,
+        "can_view_survey_link": False,
+        "dashboard_navigation": get_dashboard_navigation(
+            roles, "campus-manager"
+        ),
+    }
+
+    return templates.TemplateResponse(
+        request=request,
+        name="dashboard/campus_manager.html",
+        context=context,
+    )
+
+
+@dashboard_router.get("/teachers/analytics", response_class=HTMLResponse)
+async def teachers_analytics(
+    request: Request,
+    session: SessionDep,
+    school_year: Optional[str] = None,
+    semester: Optional[str] = None,
+    program: Optional[str] = None,
+    teacher: Optional[str] = None,
+):
+    """Score de satisfaction agrégé par enseignant (campus_manager, RP).
+
+    Filtrable par année, semestre, filière et enseignant, dans le périmètre
+    du rôle de l'utilisateur.
+    """
+    user, roles = signed_in_user(request, session)
+    if not user:
+        return RedirectResponse(url="/")
+
+    if not check_role(roles, ["campus_manager", "program_manager"]):
+        return RedirectResponse(url="/")
+
+    program_codes = get_results_program_codes(session, roles)
+    filters = SurveyFilters(school_year, semester, program)
+    board = teacher_satisfaction(session, program_codes, filters, teacher)
+
+    context = {
+        "user": user,
+        "teachers": board.teachers,
+        "available_school_years": board.available_school_years,
+        "available_programs": board.available_programs,
+        "available_teachers": board.available_teachers,
+        "selected_school_year": school_year or "",
+        "selected_semester": semester or "",
+        "selected_program": program or "",
+        "selected_teacher": teacher or "",
+        "dashboard_navigation": get_dashboard_navigation(roles, ""),
+    }
+
+    return templates.TemplateResponse(
+        request=request,
+        name="dashboard/teachers-analytics.html",
+        context=context,
+    )
+
+
+@dashboard_router.get("/facilitator", response_class=HTMLResponse)
+async def facilitator_dashboard(
+    request: Request,
+    session: SessionDep,
+    school_year: Optional[str] = None,
+    semester: Optional[str] = None,
+    program: Optional[str] = None,
+):
+    """Dashboard animateur : sondages des filières qu'il anime (filtrable)."""
+    user, roles = signed_in_user(request, session)
+    if not user:
+        return RedirectResponse(url="/")
+
+    if not check_role(roles, ["facilitator", "admin"]):
+        return RedirectResponse(url="/")
+
+    allowed_programs = get_role_scopes(roles, "facilitator")
+    filters = SurveyFilters(school_year, semester, program)
+    board = survey_board(session, allowed_programs, filters)
+
+    context = {
+        **_board_context(user, board, filters),
+        "programs": board.programs,
+        "allowed_programs":allowed_programs,
+        "can_view_survey_students": True,
+        "can_delete_survey": False,
+        "can_update_survey_status": True,
+        "can_duplicate_survey": False,
+        "can_generate_summaries":True,
+        "prompts": board.prompts,
+        "summaries": board.summaries,
+        "dashboard_navigation": get_dashboard_navigation(roles, "facilitator"),
+    }
+
+    return templates.TemplateResponse(
+        request=request,
+        name="dashboard/facilitator.html",
+        context=context,
+    )
+
+
+@dashboard_router.get("/admin", response_class=HTMLResponse)
+async def admin_dashboard(
+    request: Request,
+    session: SessionDep,
+    school_year: Optional[str] = None,
+    semester: Optional[str] = None,
+    program: Optional[str] = None,
+):
+    """Dashboard administrateur : vue globale de tous les sondages (filtrable)."""
+    user, roles = signed_in_user(request, session)
+    if not user:
+        return RedirectResponse(url="/")
+
+    if not ("admin" in roles):
+        return RedirectResponse(url="/")
+
+    filters = SurveyFilters(school_year, semester, program)
+    board = survey_board(session, None, filters)
+
+    context = {
+        **_board_context(user, board, filters),
+        "programs": board.programs,
+        "campuses": board.campuses,
+        "users": list_users(session),
+        "can_view_survey_students": True,
+        "can_delete_survey": True,
+        "can_update_survey_status": True,
+        "can_duplicate_survey": True,
+        "can_generate_summaries":True,
+        "prompts": board.prompts,
+        "summaries": board.summaries,
+        "dashboard_navigation": get_dashboard_navigation(roles, "admin"),
+    }
+    return templates.TemplateResponse(
+        request=request,
+        name="dashboard/admin.html",
+        context=context,
+    )

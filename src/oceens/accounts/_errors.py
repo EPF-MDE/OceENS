@@ -1,0 +1,10 @@
+from typing import Literal
+
+Reason = Literal["invalid_email", "user_exists", "invalid_role", "unknown_user"]
+
+
+class AccountError(Exception):
+    def __init__(self, reason: Reason, role: str | None = None):
+        super().__init__(reason)
+        self.reason = reason
+        self.role = role

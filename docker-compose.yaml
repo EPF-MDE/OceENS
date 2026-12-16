@@ -7,7 +7,15 @@ services:
       - "8000:8000"
     env_file:
       - .env
+    environment:
+      # Dans le conteneur, la base est toujours dans le montage ci-dessous : la
+      # valeur du .env, que `env_file` transmet aussi, est un chemin de l'hôte.
+      LOCAL_DATABASE_DIR: /app/database
     volumes:
       - ${LOCAL_DATABASE_DIR:-./database}:/app/database
-      - ./import:/app/import
+      # Les CSV de seed vivent dans le paquet. Ce montage suppose l'installation
+      # éditable que fait `uv sync` dans le Dockerfile : c'est src/ que lit le
+      # seed au démarrage. Passer le Dockerfile en `--no-editable` demanderait
+      # de monter le paquet installé dans .venv à la place.
+      - ./src/oceens/seed_data:/app/src/oceens/seed_data
     restart: always

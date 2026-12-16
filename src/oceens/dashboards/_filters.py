@@ -1,0 +1,26 @@
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class SurveyFilters:
+    school_year: str | None = None
+    semester: str | None = None
+    program: str | None = None
+
+
+def filter_surveys(surveys: list[dict], filters: SurveyFilters) -> list[dict]:
+    return [
+        s
+        for s in surveys
+        if (not filters.school_year or s["school_year"] == filters.school_year)
+        and (not filters.semester or s["semester"] == filters.semester)
+        and (not filters.program or s["program"] == filters.program)
+    ]
+
+
+def available_programs(surveys: list[dict]) -> list[dict]:
+    name_by_code = {s["program"]: s["program_name"] for s in surveys if s["program"]}
+    return sorted(
+        ({"code": code, "name": name} for code, name in name_by_code.items()),
+        key=lambda p: p["name"],
+    )
