@@ -130,6 +130,7 @@ def create_app():
         response = await call_next(request)
         if is_ended(request.session):
             request.session.clear()
+            request.session.modified = False
         return response
 
     app.add_middleware(

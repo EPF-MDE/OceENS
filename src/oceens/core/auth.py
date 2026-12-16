@@ -119,6 +119,7 @@ _user_sessions: dict = {}
 
 
 def start_session(session: dict, name: str | None, email: str) -> None:
+    end_session(session)
     session["id"] = secrets.token_urlsafe(16)
     session["user"] = {"name": name, "email": email}
 
@@ -364,7 +365,6 @@ async def dev_login(
 
     get_or_create_user(email)
 
-    request.session.clear()
     start_session(request.session, (name or "").strip() or _name_from_email(email), email)
     return RedirectResponse(url="/", status_code=303)
 

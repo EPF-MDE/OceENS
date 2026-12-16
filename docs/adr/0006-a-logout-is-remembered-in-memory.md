@@ -4,6 +4,8 @@ The signed session cookie is the whole session: the server keeps no list of sess
 
 Each sign-in therefore puts a random id in the session. Logout remembers that id for the six hours a session lives without use, and a session carrying it is treated as empty, both when a request arrives and when its response leaves.
 
+A sign-in ends the session it replaces, in the same way. The response that leaves for an ended session sends no cookie at all: deleting it would sign out whoever signed in meanwhile in the same browser.
+
 We chose memory over a table of sessions because one process serves the application, and a table would add a read of the database to every request, static files included.
 
 ## Consequences
