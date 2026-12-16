@@ -1,3 +1,6 @@
+import re
+from pathlib import Path
+
 import pytest
 
 from tests.seeded_app import (
@@ -76,6 +79,7 @@ def test_the_admin_dashboard_shows_every_survey():
         "user": user(ADMIN),
         "surveys": [SURVEYS[6], SURVEYS[5] | {"campus": "Campus not found"},
                     SURVEYS[4], SURVEYS[3], SURVEYS[2], SURVEYS[1]],
+        "surveys_with_cost": [6, 5, 4, 3, 2, 1],
         "stats_by_survey": STATS,
         "avg_stats": nps(40, "green", surveys_count=3),
         "available_school_years": ["2025-2026", "2024-2025", "2023-2024"],
@@ -84,19 +88,31 @@ def test_the_admin_dashboard_shows_every_survey():
         "programs": PROGRAMS,
         "campuses": ["Cachan", "Montpellier"],
         "users": [
-            {"user_id": number, "mail": mail, "roles": roles, "initials": initials, "name": label}
-            for number, mail, roles, initials, label in [
-                (1, ADMIN, ["admin"], "A", "Admin"),
-                (2, PROGRAM_MANAGER, ["program_manager:INFO;OLD"], "P", "Pm"),
-                (3, FACILITATOR, ["facilitator:GEN"], "F", "Facilitator"),
-                (4, CAMPUS_MANAGER, ["campus_manager:Cachan"], "C", "Campus"),
-                (5, LEA, ["student"], "LM", "Lea Martin"),
-                (6, TOM, ["student"], "TP", "Tom Petit"),
-                (7, TWO_ROLES, ["facilitator:GEN", "program_manager:MECA"], "B", "Both"),
+            {"user_id": number, "mail": mail, "roles": roles, "split_roles": split, "initials": initials, "name": label}
+            for number, mail, roles, split, initials, label in [
+                (1, ADMIN, ["admin"], [["admin", []]], "A", "Admin"),
+                (2, PROGRAM_MANAGER, ["program_manager:INFO;OLD"], [["program_manager", ["INFO", "OLD"]]], "P", "Pm"),
+                (3, FACILITATOR, ["facilitator:GEN"], [["facilitator", ["GEN"]]], "F", "Facilitator"),
+                (4, CAMPUS_MANAGER, ["campus_manager:Cachan"], [["campus_manager", ["Cachan"]]], "C", "Campus"),
+                (5, LEA, ["student"], [["student", []]], "LM", "Lea Martin"),
+                (6, TOM, ["student"], [["student", []]], "TP", "Tom Petit"),
+                (7, TWO_ROLES, ["facilitator:GEN", "program_manager:MECA"], [["facilitator", ["GEN"]], ["program_manager", ["MECA"]]], "B", "Both"),
             ]
         ],
         "dashboard_navigation": links("facilitator", "program-manager", "student"),
     }
+
+
+def test_the_users_table_shows_each_role_with_its_scopes():
+    text = " ".join(sign_in(ADMIN).get("/dashboard/admin").text.split())
+    assert "RPRM : INFO;OLD </span>" in text
+    assert "Direction de campus : Cachan </span>" in text
+    assert "Administrateur </span>" in text
+
+
+def test_the_templates_leave_the_split_of_a_role_to_python():
+    for path in Path("src/oceens/templates").rglob("*.html"):
+        assert not re.search(r"""split\(["']:|startsWith\("(admin|\w+_manager|facilitator)""", path.read_text()), path
 
 
 def test_the_program_manager_dashboard_shows_their_programs():
@@ -105,6 +121,7 @@ def test_the_program_manager_dashboard_shows_their_programs():
     assert by_code(context) == {
         "user": user(PROGRAM_MANAGER),
         "surveys": [SURVEYS[5], SURVEYS[2], SURVEYS[1]],
+        "surveys_with_cost": [5, 2, 1],
         "stats_by_survey": {1: STATS[1], 5: STATS[5]},
         "avg_stats": nps(50, "green", surveys_count=2),
         "available_school_years": ["2025-2026", "2024-2025", "2023-2024"],
@@ -121,6 +138,7 @@ def test_the_facilitator_dashboard_shows_their_programs():
     assert by_code(context) == {
         "user": user(FACILITATOR),
         "surveys": [SURVEYS[4], SURVEYS[3]],
+        "surveys_with_cost": [],
         "stats_by_survey": {3: {}, 4: STATS[4]},
         "avg_stats": nps(20, "red", surveys_count=1),
         "available_school_years": ["2025-2026", "2024-2025"],
@@ -137,6 +155,7 @@ def test_the_campus_manager_dashboard_shows_closed_surveys_with_respondents():
     assert context == {
         "user": user(CAMPUS_MANAGER),
         "surveys": [SURVEYS[4], SURVEYS[3], SURVEYS[1]],
+        "surveys_with_cost": [],
         "stats_by_survey": {1: STATS[1], 3: {}, 4: STATS[4]},
         "avg_stats": nps(30, "red", surveys_count=2),
         "available_school_years": ["2025-2026", "2024-2025"],

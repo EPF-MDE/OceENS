@@ -1,7 +1,15 @@
+from enum import IntEnum
 from typing import Optional
 
 from sqlalchemy import Column, Float, ForeignKey, Integer, String, Text
 from sqlmodel import Field, SQLModel
+
+
+class SurveyStatus(IntEnum):
+    CLOSED = 0
+    OPEN = 1
+    GENERATING = 2
+    DRAFT = 3
 
 
 class Survey(SQLModel, table=True):

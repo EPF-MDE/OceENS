@@ -1,0 +1,19 @@
+﻿campus;program;school_year;semester;ue;module;teacher;section;category;question_type;question_id;question_text_fr;question_text_en;option_id;option_text_fr;option_text_en;is_positive;submission_id;answer_value
+Montpellier;MECA;2026-2027;S1;;;;Campus;Campus;QCU_Satisfaction;21;Le campus de [CAMPUS] ?;The [CAMPUS] campus?;41;Très satisfait;Very satisfied;True;11;Très satisfait
+Montpellier;MECA;2026-2027;S1;;;;Campus;Campus;QCU_Satisfaction;21;Le campus de [CAMPUS] ?;The [CAMPUS] campus?;42;Insatisfait;Dissatisfied;False;12;Insatisfait
+Montpellier;MECA;2026-2027;S1;;;;Campus;Campus;Question_ouverte;22;Pourquoi ?;Why?;;;;;11;Lumineux
+Montpellier;MECA;2026-2027;S1;;;;Campus;Campus;Question_ouverte;22;Pourquoi ?;Why?;;;;;12;Dégradé
+Montpellier;MECA;2026-2027;S1;;Anglais;Tom O'neil;Modules;Modules;Question_ouverte;27;Un avis ?;A view?;;;;;12;Sans nom
+Montpellier;MECA;2026-2027;S1;;Anglais;Tom O'neil;Modules;Modules;Question_ouverte;27;Un avis ?;A view?;;;;;13;Vivant
+Montpellier;MECA;2026-2027;S1;Physique;Optique;Anna Dupont;Modules;Modules;QCU_Attendance;25;Présent ?;Present?;71;Oui;Yes;;11;Oui
+Montpellier;MECA;2026-2027;S1;Physique;Optique;Anna Dupont;Modules;Modules;QCU_Satisfaction;26;[MODULE] avec [ENSEIGNANT] ?;[MODULE] with [ENSEIGNANT]?;61;Très satisfait;Very satisfied;True;11;Très satisfait
+Montpellier;MECA;2026-2027;S1;Physique;Optique;Anna Dupont;Modules;Modules;Question_ouverte;27;Un avis ?;A view?;;;;;11;Clair
+Montpellier;MECA;2026-2027;S1;Physique;Optique;Zoé Roy;Modules;Modules;QCU_Satisfaction;26;[MODULE] avec [ENSEIGNANT] ?;[MODULE] with [ENSEIGNANT]?;61;Très satisfait;Very satisfied;True;13;Très satisfait
+Montpellier;MECA;2026-2027;S1;Physique;Optique;anna DUPONT;Modules;Modules;QCU_Attendance;25;Présent ?;Present?;72;Non;No;;12;Non
+Montpellier;MECA;2026-2027;S1;Physique;Optique;anna DUPONT;Modules;Modules;QCU_Satisfaction;26;[MODULE] avec [ENSEIGNANT] ?;[MODULE] with [ENSEIGNANT]?;62;Insatisfait;Dissatisfied;False;12;Insatisfait
+Montpellier;MECA;2026-2027;S1;Physique;Optique;anna DUPONT;Modules;Modules;Question_ouverte;27;Un avis ?;A view?;;;;;12;Rapide
+Montpellier;MECA;2026-2027;S1;;;;Programme;Programme;QCU_Satisfaction;23;La formation [FORMATION] ?;The [FORMATION] program?;51;Très satisfait;Very satisfied;True;13;Très satisfait
+Montpellier;MECA;2026-2027;S1;;;;Recommandation;Recommandation;NPS;24;Note ?;Score?;;;;;11;10
+Montpellier;MECA;2026-2027;S1;;;;Recommandation;Recommandation;NPS;24;Note ?;Score?;;;;;12;7
+Montpellier;MECA;2026-2027;S1;;;;Recommandation;Recommandation;NPS;24;Note ?;Score?;;;;;13;3
+Montpellier;MECA;2026-2027;S1;;;;Recommandation;Recommandation;NPS;24;Note ?;Score?;;;;;13;onze

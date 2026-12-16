@@ -5,10 +5,12 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from fastapi import Request
 
-from oceens import llm_catalog, main
+from oceens import llm_catalog
 from oceens.core import auth
+from oceens.main import create_app
 from tests import seeded_app
 from tests.seeded_app import ADMIN, LEA, Client, redirect, seeded_database, sign_in
+from tests.sign_in_configurations import ENTRA
 
 
 LEA_HOME = (307, "/dashboard/student")
@@ -21,17 +23,15 @@ def database():
 
 
 @pytest.fixture
+def entra_app():
+    return create_app(auth.read_sign_in_settings({**ENTRA, "ALLOWED_DOMAINS": "epf.fr"}))
+
+
+@pytest.fixture
 def entra(monkeypatch):
-    monkeypatch.delenv("AUTH_MODE", raising=False)
-    for name in ("ENTRA_CLIENT_ID", "ENTRA_CLIENT_SECRET", "ENTRA_TENANT_ID", "SECRET_KEY"):
-        monkeypatch.setenv(name, "test")
-    monkeypatch.setenv("ALLOWED_DOMAINS", "epf.fr,epfedu.fr")
     monkeypatch.setattr(auth.SignInSettings, "https_only", False)
-    settings = auth._read_sign_in_settings()
-    monkeypatch.setattr(auth, "sign_in_settings", settings)
-    monkeypatch.setattr(main, "sign_in_settings", settings)
-    monkeypatch.setattr(main, "auth_router", auth.entra_router)
-    monkeypatch.setattr(seeded_app, "app", main.create_app())
+    settings = auth.read_sign_in_settings({**ENTRA, "ALLOWED_DOMAINS": "epf.fr,epfedu.fr"})
+    monkeypatch.setattr(seeded_app, "app", create_app(settings))
 
     msal_app = SimpleNamespace(
         get_authorization_request_url=lambda state, **_: f"https://microsoft.test/?state={state}",
@@ -82,6 +82,17 @@ def with_cookie(value):
 
 def is_signed_in(client):
     return client.get("/").status_code == 307
+
+
+def test_the_entra_logout_only_touches_the_session_cookie(entra_app):
+    session = {"user": {"email": "lea@epf.fr"}}
+    request = Request({"type": "http", "headers": [(b"cookie", b"session_token=x")], "session": session, "app": entra_app})
+
+    answer = asyncio.run(auth.logout(request))
+
+    assert session == {}
+    assert "/test-tenant/oauth2/v2.0/logout?" in answer.headers["location"]
+    assert "set-cookie" not in answer.headers
 
 
 def test_a_copy_of_the_cookie_is_worth_nothing_after_the_logout():
@@ -152,14 +163,16 @@ def test_a_sign_in_ends_the_session_it_replaces(sign_in_as):
     assert redirect(client, "/") == LEA_HOME
 
 
-def test_an_entra_session_ends_at_the_logout_too(monkeypatch):
+def test_an_entra_session_ends_at_the_logout_too(monkeypatch, entra_app):
     token = {"access_token": "x"}
     msal_app = SimpleNamespace(acquire_token_by_authorization_code=lambda **_: token)
     graph = SimpleNamespace(json=lambda: {"mail": ADMIN, "displayName": "Admin"})
-    monkeypatch.setattr(auth, "_build_msal_app", lambda: msal_app)
+    monkeypatch.setattr(auth, "_build_msal_app", lambda _: msal_app)
     monkeypatch.setattr(auth.requests, "get", lambda *_, **__: graph)
     session = {}
-    request = Request({"type": "http", "headers": [], "query_string": b"code=x", "session": session})
+    request = Request({
+        "type": "http", "headers": [], "query_string": b"code=x", "session": session, "app": entra_app,
+    })
     asyncio.run(auth.auth_callback(request))
     copy = dict(session)
     assert copy["user"] == {"name": "Admin", "email": ADMIN}

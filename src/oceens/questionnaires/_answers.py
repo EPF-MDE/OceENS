@@ -3,10 +3,8 @@ from datetime import datetime
 
 from sqlmodel import Session, select
 
-from oceens.models import Answer, Option, Question, Respondent, Section, Submission, Survey, User
+from oceens.models import Answer, Option, Question, Respondent, Section, Submission, Survey, SurveyStatus, User
 from oceens.questionnaires._errors import QuestionnaireError
-
-_CLOSED = 0
 
 
 @dataclass(frozen=True)
@@ -58,7 +56,7 @@ def _open_invitation(session: Session, survey_id: int, email: str) -> tuple[Resp
     survey = session.get(Survey, survey_id)
     if survey is None:
         raise QuestionnaireError("unknown_survey")
-    if survey.status == _CLOSED:
+    if survey.status == SurveyStatus.CLOSED:
         raise QuestionnaireError("survey_closed")
     respondent = session.get(Respondent, (survey_id, user.user_id))
     if respondent is None:

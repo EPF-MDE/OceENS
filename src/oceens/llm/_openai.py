@@ -5,7 +5,7 @@ from oceens.llm._http import post
 from oceens.llm._metadata import build_metadata
 
 
-def ask(provider, model, prompt, session, timeout, seed, max_tokens):
+def ask(provider, model, prompt, session, timeout, max_tokens):
     payload = {
         "model": model,
         "messages": [{"role": "user", "content": prompt}],

@@ -1,10 +1,12 @@
+from collections.abc import Collection
 import re
 
 from sqlmodel import Session, delete, func, select
 
 from oceens.accounts._email import clean_email
 from oceens.accounts._errors import AccountError
-from oceens.core.security import VALID_ROLES, check_role, parse_role_scopes
+from oceens.core.roles import parse_role_scopes, role_name, split_role
+from oceens.core.security import VALID_ROLES, check_role
 from oceens.models import Program, Role, User
 
 
@@ -19,6 +21,7 @@ def list_users(session: Session) -> list[dict]:
             "user_id": user.user_id,
             "mail": user.mail,
             "roles": roles.split(",") if roles else ["student"],
+            "split_roles": [split_role(role) for role in roles.split(",")] if roles else [("student", [])],
             "initials": _extract_initials(user.mail),
             "name": _extract_name(user.mail),
         }
@@ -26,8 +29,8 @@ def list_users(session: Session) -> list[dict]:
     ]
 
 
-def create_user(session: Session, email: str) -> User:
-    email = clean_email(email)
+def create_user(session: Session, email: str, allowed_domains: Collection[str]) -> User:
+    email = clean_email(email, allowed_domains)
     if session.exec(select(User).where(func.lower(User.mail) == email)).first():
         raise AccountError("user_exists")
 
@@ -54,7 +57,6 @@ def replace_roles(session: Session, user_id: int, roles: list[str]) -> User:
 
     try:
         session.exec(delete(Role).where(Role.user_id == user_id))
-        session.commit()
         session.add_all([Role(user_id=user_id, role=role) for role in roles])
         session.commit()
     except Exception:
@@ -64,7 +66,7 @@ def replace_roles(session: Session, user_id: int, roles: list[str]) -> User:
 
 
 def _has_valid_campuses(role: str, campuses: set[str]) -> bool:
-    if role.split(":", 1)[0] != "campus_manager":
+    if role_name(role) != "campus_manager":
         return True
     role_campuses = parse_role_scopes(role)
     return bool(role_campuses) and set(role_campuses) <= campuses

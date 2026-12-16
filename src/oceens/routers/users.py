@@ -3,11 +3,17 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from oceens import accounts
 from oceens.accounts import AccountError
+from oceens.core.auth import sign_in_settings
 from oceens.core.database import SessionDep
-from oceens.core.security import require_roles
+from oceens.core.security import admin_only
 from typing import List
 
-router = APIRouter(tags=["API"], prefix="/api")
+
+def _refusal(request: Request, signed_in: bool) -> JSONResponse:
+    return JSONResponse(content={"error": "Accès refusé. Rôle Admin requis."}, status_code=403)
+
+
+router = APIRouter(tags=["API"], prefix="/api", dependencies=[admin_only(_refusal)])
 
 
 class RoleUpdate(BaseModel):
@@ -25,14 +31,8 @@ def create_user(request: Request, body: UserCreate, session: SessionDep):
     Réservé aux admins. Valide le format du mail et son domaine (mêmes règles
     que l'inscription des étudiants), refuse les doublons.
     """
-    user,roles = require_roles(request, session, ["admin"])
-    if user is None:
-        return JSONResponse(
-            content={"error": "Accès refusé. Rôle Admin requis."}, status_code=403
-        )
-
     try:
-        user = accounts.create_user(session, body.email)
+        user = accounts.create_user(session, body.email, sign_in_settings(request).account_domains)
     except AccountError as refusal:
         if refusal.reason == "user_exists":
             return JSONResponse(
@@ -51,17 +51,8 @@ def create_user(request: Request, body: UserCreate, session: SessionDep):
 
 
 @router.put("/users/{user_id}/role")
-def update_user_role(
-    request: Request, user_id: int, body: RoleUpdate, session: SessionDep
-):
+def update_user_role(user_id: int, body: RoleUpdate, session: SessionDep):
     """Remplace l'ensemble des rôles d'un utilisateur (admin uniquement)."""
-    admin,roles = require_roles(request, session, ["admin"])
-    if admin is None:
-        return JSONResponse(
-            content={"error": "Accès refusé. Rôle Admin requis."},
-            status_code=403,
-        )
-
     try:
         user = accounts.replace_roles(session, user_id, body.roles)
     except AccountError as refusal:

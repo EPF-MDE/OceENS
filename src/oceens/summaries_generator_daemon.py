@@ -10,8 +10,9 @@ from requests.exceptions import RequestException
 from sqlmodel import Session, select
 
 from oceens import production_signals
+from oceens.core.auth import read_sign_in_settings
 from oceens.core.database import engine
-from oceens.models import Answer, LLMProvider, Prompt, Submission, Summary
+from oceens.models import SUMMARY_WAITING, Answer, LLMProvider, Prompt, Submission, Summary
 from oceens.llm import (
     LLMConfigError,
     ask_model,
@@ -247,16 +248,15 @@ def process_summary(session, summary_row, http_session, md, checked_models, sign
 
 
 def work_on_summary(session, summary_row, http_session, md, checked_models, signals):
+    summary_id = summary_row.summary_id
     try:
         with signals.work_context(survey_id=summary_row.survey_id):
             process_summary(
                 session, summary_row, http_session, md, checked_models, signals
             )
     except Exception:
-        logger.exception(
-            "Erreur inattendue sur la synthèse %s", summary_row.summary_id
-        )
         session.rollback()
+        logger.exception("Erreur inattendue sur la synthèse %s", summary_id)
         finish_summary(
             session,
             summary_row,
@@ -266,6 +266,7 @@ def work_on_summary(session, summary_row, http_session, md, checked_models, sign
 
 
 def main():
+    read_sign_in_settings()
     logging.basicConfig(
         level=logging.INFO,
         format="%(levelname)s:     %(message)s",
@@ -287,7 +288,7 @@ def run(signals):
     while True:
         with Session(engine) as session:
             summary_row = session.exec(
-                select(Summary).where(Summary.http_status == 0)
+                select(Summary).where(Summary.http_status == SUMMARY_WAITING)
             ).first()
 
             if not summary_row:

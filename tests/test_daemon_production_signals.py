@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 import requests
 from markdown_it import MarkdownIt
+from sqlalchemy import text
 from sqlmodel import Session, SQLModel, create_engine
 
 from oceens import production_signals
@@ -200,6 +201,11 @@ def test_a_reply_repeating_the_prompt_stays_on_the_server(
     assert (written in summary_row.metadata_text) is (status != 200)
 
 
+def logs_received_after_stop(posthog_stub, signals):
+    signals.shutdown()
+    return logs_received(posthog_stub)
+
+
 def use_key(session, monkeypatch, value):
     monkeypatch.setenv("LLM_API_KEY", value)
     session.get(LLMProvider, 1).api_key_env = "LLM_API_KEY"
@@ -250,6 +256,24 @@ def test_an_unexpected_exception_is_captured_as_the_daemon_with_its_survey(
     assert exception["properties"]["survey_id"] == SURVEY_ID
 
 
+def test_a_summary_that_could_not_be_saved_does_not_stop_the_daemon(
+    session, signals, posthog_stub
+):
+    session.exec(text(
+        "CREATE TRIGGER panne BEFORE UPDATE ON summaries WHEN NEW.metadata_text LIKE '%HTTP 500%' "
+        "BEGIN SELECT RAISE(ABORT, 'panne'); END"
+    ))
+    session.commit()
+
+    work_on_the_summary(session, signals)
+
+    session.expire_all()
+    saved = session.get(Summary, 1)
+    assert saved.http_status == daemon.STATUS_CONFIG_ERROR
+    assert saved.metadata_text == "Erreur interne pendant la génération."
+    assert "Erreur inattendue sur la synthèse 1" in logs_received_after_stop(posthog_stub, signals)
+
+
 def test_an_exception_that_kills_the_daemon_is_sent_once_as_the_daemon(
     signals, posthog_stub, capsys
 ):
@@ -276,3 +300,17 @@ def test_without_posthog_settings_nothing_is_sent_and_the_failure_is_filed(
 
     assert summary_row.http_status == 500
     assert posthog_stub.received == []
+
+
+def test_the_daemon_refuses_an_invalid_sign_in_configuration(monkeypatch):
+    started = []
+    monkeypatch.setenv("AUTH_MODE", "staging")
+    monkeypatch.setattr(production_signals, "start", started.append)
+    monkeypatch.setattr(daemon, "run", started.append)
+    monkeypatch.setattr(daemon.atexit, "register", started.append)
+
+    with pytest.raises(SystemExit) as refusal:
+        daemon.main()
+
+    assert refusal.value.code == 1
+    assert started == []

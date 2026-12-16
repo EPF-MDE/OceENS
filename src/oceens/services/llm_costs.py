@@ -30,12 +30,14 @@ def summary_cost(summary_row, prices, provider_id=None):
     if price is None:
         return None
 
-    tokens_in = summary_row.input_tokens or 0
-    tokens_out = summary_row.output_tokens or 0
+    if summary_row.input_tokens is None and price.input_price_per_mtok != 0:
+        return None
+    if summary_row.output_tokens is None and price.output_price_per_mtok != 0:
+        return None
 
     token_cost = (
-        tokens_in * price.input_price_per_mtok
-        + tokens_out * price.output_price_per_mtok
+        (summary_row.input_tokens or 0) * price.input_price_per_mtok
+        + (summary_row.output_tokens or 0) * price.output_price_per_mtok
     ) / TOKENS_PER_PRICE_UNIT
 
     return (

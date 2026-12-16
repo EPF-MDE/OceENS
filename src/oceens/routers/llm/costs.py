@@ -3,23 +3,26 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from oceens.core.database import SessionDep
 from oceens.core.dependencies import templates
-from oceens.core.security import signed_in_user
+from oceens.core.security import (
+    admin_only,
+    check_role,
+    check_survey_access_and_status,
+    get_role_scopes,
+    redirect_home,
+    signed_in_user,
+)
 from oceens.models import Survey
-from oceens.routers.llm._access import is_admin
 from oceens.services.llm_costs import format_cost, global_cost, survey_cost
 
-backend_router = APIRouter(tags=["Backend"], prefix="/backend")
+backend_router = APIRouter(
+    tags=["Backend"], prefix="/backend", dependencies=[admin_only(redirect_home)]
+)
 api_router = APIRouter(tags=["API"], prefix="/api")
-
-COST_ROLES = {"admin", "rp", "direction"}
 
 
 @backend_router.get("/llm/costs", response_class=HTMLResponse)
 def backend_costs(request: Request, session: SessionDep):
     """Coût global de toutes les synthèses, avec le détail par sondage."""
-    if not is_admin(request, session):
-        return RedirectResponse(url="/")
-
     total, per_survey, labels = global_cost(session)
 
     surveys = sorted(
@@ -69,12 +72,20 @@ def api_survey_cost(request: Request, survey_id: int, session: SessionDep):
     user, roles = signed_in_user(request, session)
     if not user:
         return JSONResponse({"ok": False, "error": "Non authentifié."}, status_code=401)
-    if not COST_ROLES.intersection(roles):
+    if not check_role(roles, ["admin", "program_manager", "facilitator"]):
         return JSONResponse({"ok": False, "error": "Accès refusé."}, status_code=403)
 
     if not session.get(Survey, survey_id):
         return JSONResponse(
             {"ok": False, "error": "Sondage introuvable."}, status_code=404
+        )
+
+    survey, refusal, _, _ = check_survey_access_and_status(
+        session, survey_id, roles, get_role_scopes(roles, "program_manager")
+    )
+    if not survey:
+        return JSONResponse(
+            {"ok": False, "error": refusal["error"]}, status_code=refusal["status_code"]
         )
 
     report = survey_cost(session, survey_id)

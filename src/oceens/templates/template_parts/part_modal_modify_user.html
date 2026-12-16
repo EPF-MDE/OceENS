@@ -415,33 +415,22 @@
     document.getElementById("role-option-facilitator").checked = false;
     document.getElementById("role-option-campus-manager").checked = false;
 
-    user.roles.forEach(role => {
-        if (role.startsWith("admin")) {
+    user.split_roles.forEach(([name, scopes]) => {
+        if (name === "admin") {
             document.getElementById("role-option-admin").checked = true;
         }
-        if (role.startsWith("program_manager")) {
+        if (name === "program_manager") {
             document.getElementById("role-option-program-manager").checked = true;
-            if (role.includes(":"))
-                selectedPrograms.push(role.split(":")[1])
+            selectedPrograms.push(...scopes);
         }
-        if (role.startsWith("facilitator")) {
+        if (name === "facilitator") {
             document.getElementById("role-option-facilitator").checked = true;
-            if (role.includes(":"))
-                selectedFacilitatorPrograms.push(role.split(":")[1])
+            selectedFacilitatorPrograms.push(...scopes);
         }
-        if (role.startsWith("campus_manager")) {
+        if (name === "campus_manager") {
             document.getElementById("role-option-campus-manager").checked = true;
-            if (role.includes(":")) {
-                role.split(":", 2)[1].split(";").forEach(function (campus) {
-                    campus = campus.trim();
-                    if (campus && selectedCampuses.indexOf(campus) === -1) {
-                        selectedCampuses.push(campus);
-                    }
-                });
-            }
+            selectedCampuses.push(...scopes.filter(campus => !selectedCampuses.includes(campus)));
         }
-
-
     })
 
     // Header

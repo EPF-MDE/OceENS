@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from sqlmodel import Session, case, func, select
 
 from oceens.dashboards._filters import SurveyFilters, available_programs, filter_surveys
-from oceens.models import Answer, Module, Option, Program, Question, Submission, Survey
+from oceens.models import Answer, Module, Option, Program, Question, Submission, Survey, SurveyStatus
 from oceens.services.helpers import teacher_sort_key
 
 
@@ -76,8 +76,8 @@ def _scores_by_teacher(session: Session, programs: list[str]) -> dict[str, list[
                 "program_name": name_by_code.get(survey.program, survey.program),
                 "school_year": survey.school_year or "—",
                 "semester": survey.semester or "—",
-                "is_closed": survey.status != 1,
-                "is_draft": survey.status == 3,
+                "is_closed": survey.status != SurveyStatus.OPEN,
+                "is_draft": survey.status == SurveyStatus.DRAFT,
                 "score": round(100 * positives / total, 1),
                 "total_answers": total,
             }

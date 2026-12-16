@@ -3,6 +3,8 @@ import unicodedata
 
 from typing import Dict, Optional
 
+from oceens.core.roles import role_name
+
 
 DASHBOARD_NAVIGATION = (
     {
@@ -36,7 +38,7 @@ DASHBOARD_NAVIGATION = (
 def get_dashboard_navigation(
     roles: list[str], current_dashboard: str
 ) -> list[dict[str, str]]:
-    role_names = {role.split(":", 1)[0] for role in roles}
+    role_names = {role_name(role) for role in roles}
 
     if "admin" in role_names:
         available_roles = {

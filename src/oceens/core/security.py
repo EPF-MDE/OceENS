@@ -1,11 +1,13 @@
+from collections.abc import Callable
 from typing import List
-from fastapi import FastAPI, Request
-from fastapi.responses import RedirectResponse
+from fastapi import Depends, Request
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from sqlmodel import Session, func, select
 from oceens.core.auth import get_current_user
 from oceens.core.database import SessionDep
 from oceens.models import Program, Respondent, Role, Survey, User
 from oceens.core.dependencies import logger
+from oceens.core.roles import is_admin, parse_role_scopes, role_name
 
 
 VALID_ROLES = {
@@ -17,16 +19,15 @@ VALID_ROLES = {
 }
 
 
+class AccessRefused(Exception):
+    def __init__(self, response: Response):
+        super().__init__("access refused")
+        self.response = response
+
+
 def check_role(roles: list[str], allowed_roles: list[str]):
     logger.info("CHECK %s %s", roles, allowed_roles)
-    for role_and_program in roles:
-        if ":" in role_and_program:
-            role = role_and_program.split(":")[0]
-        else:
-            role = role_and_program
-        if role in allowed_roles:
-            return True
-    return False
+    return any(role_name(role) in allowed_roles for role in roles)
 
 
 def signed_in_user(
@@ -45,30 +46,34 @@ def signed_in_user(
 
 
 def require_roles(
-    request: Request, session: SessionDep, allowed_roles: list[str]
-    ) -> tuple[dict | None, list[str]]:
+    request: Request, session: Session, allowed_roles: list[str], refusal: Response
+) -> tuple[dict, list[str]]:
     user, roles = signed_in_user(request, session)
-    if not user:
-        return None,[]
-
-    if check_role(roles, allowed_roles):
-        return user,roles
-
-    return None, []
+    if not user or not check_role(roles, allowed_roles):
+        raise AccessRefused(refusal)
+    return user, roles
 
 
-def parse_role_scopes(role: str) -> list[str]:
-    if not role or not isinstance(role, str) or ":" not in role:
-        return []
-
-    return [
-        scope.strip()
-        for scope in role.split(":", 1)[1].split(";")
-        if scope.strip()
-    ]
+def redirect_home(request: Request, signed_in: bool) -> Response:
+    return RedirectResponse(url="/")
 
 
-def get_role_scopes(roles: list[str], role_name: str) -> list[str]:
+def json_refusal(request: Request, signed_in: bool) -> Response:
+    if signed_in:
+        return JSONResponse({"error": "Accès refusé."}, status_code=403)
+    return JSONResponse({"error": "Non authentifié."}, status_code=401)
+
+
+def admin_only(refusal: Callable[[Request, bool], Response]):
+    def check(request: Request, session: SessionDep) -> None:
+        user, roles = signed_in_user(request, session)
+        if not user or not is_admin(roles):
+            raise AccessRefused(refusal(request, bool(user)))
+
+    return Depends(check)
+
+
+def get_role_scopes(roles: list[str], name: str) -> list[str]:
     scopes: list[str] = []
     seen_scopes: set[str] = set()
 
@@ -76,7 +81,7 @@ def get_role_scopes(roles: list[str], role_name: str) -> list[str]:
         return scopes
 
     for role in roles:
-        if not isinstance(role, str) or role.split(":", 1)[0] != role_name:
+        if not isinstance(role, str) or role_name(role) != name:
             continue
 
         for scope in parse_role_scopes(role):
@@ -122,46 +127,17 @@ def get_results_program_codes(
     return list(dict.fromkeys(program_codes))
 
 
-def parse_rprm_formations(role: str) -> list[str]:
-    return parse_role_scopes(role)
-
-
 def can_manage_survey(roles: list[str], survey_program: str | None) -> bool:
     roles = roles or []
-
-    if "admin" in roles:
-        return True
-
-    allowed_programs = {
-        program.strip()
-        for role in roles
-        if role.split(":", 1)[0] == "program_manager" and ":" in role
-        for program in role.split(":", 1)[1].split(";")
-        if program.strip()
-    }
-    return survey_program in allowed_programs
+    return is_admin(roles) or survey_program in get_role_scopes(roles, "program_manager")
 
 
 def can_duplicate_survey(roles: list[str], survey_program: str | None) -> bool:
-    if "admin" in roles:
-        return True
-    
-    program_manager_roles = [
-        role for role in roles if role.split(":", 1)[0] == "program_manager"
-    ]
-    if not program_manager_roles:
-        return False
-
-    allowed_programs = {
-        program
-        for role in program_manager_roles
-        for program in parse_rprm_formations(role)
-    }
-    return survey_program in allowed_programs
+    return can_manage_survey(roles, survey_program)
 
 
 def role_to_dashboard_slug(roles: List[str]) -> str:
-    role_names = {role.split(":", 1)[0] for role in roles}
+    role_names = {role_name(role) for role in roles}
     if "admin" in role_names:
         return "admin"
     if "campus_manager" in role_names:
@@ -174,7 +150,7 @@ def role_to_dashboard_slug(roles: List[str]) -> str:
 
 
 def get_student_dashboard_redirect(roles: list[str]) -> str | None:
-    role_names = {role.split(":", 1)[0] for role in roles}
+    role_names = {role_name(role) for role in roles}
     if "admin" in role_names:
         return None
     if "campus_manager" in role_names:
@@ -203,7 +179,7 @@ def check_survey_access_and_status(
             None,
         )
 
-    if "admin" not in roles and survey.program not in allowed_programs:
+    if not is_admin(roles) and survey.program not in allowed_programs:
         return (
             None,
             {

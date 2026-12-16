@@ -14,6 +14,7 @@ from oceens.models import (
     Option,
     Module,
     Survey,
+    SurveyStatus,
     Respondent,
     Answer,
     Submission,
@@ -36,42 +37,59 @@ logger = logging.getLogger("uvicorn")
 
 
 
-ADDITIONAL_STUDENT_USERS = [
-    (9, "oceens.student07@epf.fr"),
-    (10, "oceens.student08@epf.fr"),
-    (11, "oceens.student09@epf.fr"),
-    (12, "oceens.student10@epf.fr"),
-    (13, "oceens.student11@epf.fr"),
-    (14, "oceens.student12@epf.fr"),
-    (15, "oceens.student13@epf.fr"),
-    (16, "oceens.student14@epf.fr"),
-    (17, "oceens.student15@epf.fr"),
-    (18, "oceens.student16@epf.fr"),
-    (19, "oceens.student17@epf.fr"),
-    (20, "oceens.student18@epf.fr"),
-    (21, "oceens.student19@epf.fr"),
-    (22, "oceens.student20@epf.fr"),
+SEEDED_USERS = [
+    {"user_id": 1, "mail": "antoine.gademer@epf.fr"},
+    {"user_id": 2, "mail": "bob.leponge@epfedu.fr"},
+    {"user_id": 3, "mail": "peter.parker@epfedu.fr"},
+    {"user_id": 4, "mail": "mickey.mouse@epfedu.fr"},
+    {"user_id": 5, "mail": "naruto.uzumaki@epfedu.fr"},
+    {"user_id": 6, "mail": "yassine.gharbi@epfedu.fr"},
+    {"user_id": 7, "mail": "arnaud.jousset@epf.fr"},
+    {"user_id": 8, "mail": "etienne.gibaud@epf.fr"},
+    {"user_id": 9, "mail": "oceens.student07@epf.fr"},
+    {"user_id": 10, "mail": "oceens.student08@epf.fr"},
+    {"user_id": 11, "mail": "oceens.student09@epf.fr"},
+    {"user_id": 12, "mail": "oceens.student10@epf.fr"},
+    {"user_id": 13, "mail": "oceens.student11@epf.fr"},
+    {"user_id": 14, "mail": "oceens.student12@epf.fr"},
+    {"user_id": 15, "mail": "oceens.student13@epf.fr"},
+    {"user_id": 16, "mail": "oceens.student14@epf.fr"},
+    {"user_id": 17, "mail": "oceens.student15@epf.fr"},
+    {"user_id": 18, "mail": "oceens.student16@epf.fr"},
+    {"user_id": 19, "mail": "oceens.student17@epf.fr"},
+    {"user_id": 20, "mail": "oceens.student18@epf.fr"},
+    {"user_id": 21, "mail": "oceens.student19@epf.fr"},
+    {"user_id": 22, "mail": "oceens.student20@epf.fr"},
+    {"user_id": 23, "mail": "oceens.facilitator@epf.fr"},
+    {"user_id": 24, "mail": "oceens.program.manager@epf.fr"},
+    {"user_id": 25, "mail": "oceens.campus.manager@epf.fr"},
 ]
 
 
-SINGLE_ROLE_USERS = [
-    (23, "oceens.facilitator@epf.fr", "facilitator:MDAI5"),
-    (24, "oceens.program.manager@epf.fr", "program_manager:MDAI5"),
-    (25, "oceens.campus.manager@epf.fr", "campus_manager:Troyes"),
+SEEDED_ROLES = [
+    {"user_id": 1, "role": "admin"},
+    {"user_id": 1, "role": "program_manager:MDAI5"},
+    {"user_id": 6, "role": "admin"},
+    {"user_id": 6, "role": "campus_manager:Montpellier"},
+    {"user_id": 7, "role": "admin"},
+    {"user_id": 8, "role": "admin"},
+    {"user_id": 23, "role": "facilitator:MDAI5"},
+    {"user_id": 24, "role": "program_manager:MDAI5"},
+    {"user_id": 25, "role": "campus_manager:Troyes"},
 ]
 
 
 SEEDED_SUBMISSIONS = [
-    (1, 1, "2026-06-30 16:24:04"),
-    (2, 2, "2026-06-30 16:27:04"),
-    (3, 3, "2026-06-30 16:22:04"),
-    (4, 4, "2026-06-30 16:26:04"),
-    (5, 5, "2026-06-30 16:32:04"),
-    (6, 6, "2026-06-30 16:32:04"),
-    (7, 9, "2026-06-30 16:36:04"),
-    (8, 10, "2026-06-30 16:39:04"),
-    (9, 11, "2026-06-30 16:43:04"),
-    (10, 12, "2026-06-30 16:47:04"),
+    {"submission_id": 1, "user_id": 1, "created_at": "2026-06-30 16:24:04"},
+    {"submission_id": 2, "user_id": 2, "created_at": "2026-06-30 16:27:04"},
+    {"submission_id": 3, "user_id": 3, "created_at": "2026-06-30 16:22:04"},
+    {"submission_id": 4, "user_id": 4, "created_at": "2026-06-30 16:26:04"},
+    {"submission_id": 5, "user_id": 5, "created_at": "2026-06-30 16:32:04"},
+    {"submission_id": 6, "user_id": 6, "created_at": "2026-06-30 16:32:04"},
+    {"submission_id": 7, "user_id": 9, "created_at": "2026-06-30 16:36:04"},
+    {"submission_id": 8, "user_id": 10, "created_at": "2026-06-30 16:39:04"},
+    {"submission_id": 9, "user_id": 11, "created_at": "2026-06-30 16:43:04"},
+    {"submission_id": 10, "user_id": 12, "created_at": "2026-06-30 16:47:04"},
 ]
 
 
@@ -81,68 +99,41 @@ SEEDED_SURVEYS = [
         "program": "MDAI5",
         "campus": "Montpellier",
         "answers_file": "seed_answers.csv",
-        "status": 1,
+        "status": SurveyStatus.OPEN,
     },
     {
         "survey_id": 2,
         "program": "MDAI4",
         "campus": "Montpellier",
         "answers_file": "seed_answers_survey_2.csv",
-        "status": 1,
+        "status": SurveyStatus.OPEN,
     },
     {
         "survey_id": 3,
         "program": "MIAN5",
         "campus": "Saint-Nazaire",
         "answers_file": "seed_answers_survey_3.csv",
-        "status": 1,
+        "status": SurveyStatus.OPEN,
     },
     {
         "survey_id": 4,
         "program": "MDID5",
         "campus": "Troyes",
         "answers_file": "seed_answers_survey_4.csv",
-        "status": 0,
+        "status": SurveyStatus.CLOSED,
     },
 ]
 
 
 def seed_users(session: Session):
-    user_data = [
-        (1, "antoine.gademer@epf.fr"),
-        (2, "bob.leponge@epfedu.fr"),
-        (3, "peter.parker@epfedu.fr"),
-        (4, "mickey.mouse@epfedu.fr"),
-        (5, "naruto.uzumaki@epfedu.fr"),
-        (6, "yassine.gharbi@epfedu.fr"),
-        (7, "arnaud.jousset@epf.fr"),
-        (8, "etienne.gibaud@epf.fr"),
-        *ADDITIONAL_STUDENT_USERS,
-        *[(user_id, mail) for user_id, mail, _ in SINGLE_ROLE_USERS],
-    ]
-    for u_data in user_data:
-        user = User(user_id=u_data[0], mail=u_data[1])
-        session.merge(
-            user
-        )
+    for user in SEEDED_USERS:
+        session.merge(User(**user))
     session.commit()
 
 
 def seed_roles(session: Session):
-    role_data = [
-        (1, "admin"),
-        (1, "program_manager:MDAI5"),
-        (6, "admin"),
-        (6, "campus_manager:Montpellier"),
-        (7, "admin"),
-        (8, "admin"),
-        *[(user_id, role) for user_id, _, role in SINGLE_ROLE_USERS],
-    ]
-    for r_data in role_data:
-        role = Role(user_id=r_data[0], role=r_data[1])
-        session.merge(
-            role
-        )
+    for role in SEEDED_ROLES:
+        session.merge(Role(**role))
     session.commit()
 
 
@@ -157,368 +148,486 @@ def seed_templates(session: Session):
     session.commit()
 
 
+SEEDED_SECTIONS = [
+    {
+        "section_id": 1,
+        "template_id": 1,
+        "name": "Campus",
+        "order": 1,
+        "section_type": "C",
+        "questions": [
+            {
+                "question_id": 1,
+                "question_type": "QCU_Satisfaction",
+                "language": "FR_EN",
+                "text_fr": "Dans l'ensemble, par rapport à votre expérience étudiante à l'EPF sur le campus de [CAMPUS], vous êtes :",
+                "text_en": "Overall, compared to your student experience at EPF on the [CAMPUS] campus, you are:",
+                "is_optional": False,
+                "options": [
+                    {"option_id": 1, "text_fr": "Totalement satisfait", "text_en": "Totally satisfied", "is_positive": 1},
+                    {"option_id": 2, "text_fr": "Très satisfait", "text_en": "Very satisfied", "is_positive": 1},
+                    {"option_id": 3, "text_fr": "Plutôt satisfait", "text_en": "Somewhat satisfied", "is_positive": 1},
+                    {"option_id": 4, "text_fr": "Plutôt pas satisfait", "text_en": "Somewhat dissatisfied", "is_positive": 0},
+                    {"option_id": 5, "text_fr": "Pas du tout satisfait", "text_en": "Not at all satisfied", "is_positive": 0},
+                    {"option_id": 6, "text_fr": "Totalement insatisfait", "text_en": "Totally dissatisfied", "is_positive": 0},
+                ],
+            },
+            {
+                "question_id": 2,
+                "question_type": "QCM_Insatisfaction",
+                "language": "FR_EN",
+                "text_fr": "Votre insatisfaction est liée à un ou plusieurs des éléments suivants :",
+                "text_en": "Your dissatisfaction is related to one or more of the following factors:",
+                "is_optional": False,
+                "options": [
+                    {"option_id": 7, "text_fr": "La scolarité", "text_en": "The scolarity service", "is_positive": None},
+                    {"option_id": 8, "text_fr": "Le service des examens", "text_en": "The examination service", "is_positive": None},
+                    {"option_id": 9, "text_fr": "La direction", "text_en": "The management", "is_positive": None},
+                    {"option_id": 10, "text_fr": "L'expérience associative", "text_en": "The associative experience", "is_positive": None},
+                    {"option_id": 11, "text_fr": "Les locaux et les moyens à disposition", "text_en": "The buildings and resources available", "is_positive": None},
+                    {"option_id": 12, "text_fr": "L'ambiance entre les élèves", "text_en": "The atmosphere among students", "is_positive": None},
+                    {"option_id": 13, "text_fr": "L'ambiance avec le personnel", "text_en": "The atmosphere with staff", "is_positive": None},
+                ],
+            },
+            {
+                "question_id": 3,
+                "question_type": "Question_ouverte",
+                "language": "FR_EN",
+                "text_fr": "Expliquez précisément en quoi vous n'êtes pas satisfait de votre expérience étudiante à l'EPF. N'hésitez pas à illustrer votre avis par des exemples et à proposer des pistes d'amélioration.",
+                "text_en": "Explain precisely why you might feel dissatisfied by your student experience at EPF. Don't hesitate to illustrate your opinion with examples and to suggest ways for improvement.",
+                "is_optional": False,
+                "options": [],
+            },
+            {
+                "question_id": 4,
+                "question_type": "Question_ouverte",
+                "language": "FR_EN",
+                "text_fr": "Malgré votre réponse précédente, quels éléments positifs pouvez-vous quand même retenir ?",
+                "text_en": "Despite your previous answer, what positive aspects can you still take away from this?",
+                "is_optional": True,
+                "options": [],
+            },
+            {
+                "question_id": 5,
+                "question_type": "Question_ouverte",
+                "language": "FR_EN",
+                "text_fr": "Expliquez précisément en quoi vous êtes satisfait de votre expérience étudiante à l'EPF. N'hésitez pas à illustrer votre avis par des exemples.",
+                "text_en": "Explain precisely why you might feel satisfied by your student experience at EPF. Don't hesitate to illustrate your opinion with examples.",
+                "is_optional": True,
+                "options": [],
+            },
+        ],
+    },
+    {
+        "section_id": 2,
+        "template_id": 1,
+        "name": "Formation",
+        "order": 2,
+        "section_type": "P",
+        "questions": [
+            {
+                "question_id": 6,
+                "question_type": "QCU_Satisfaction",
+                "language": "FR_EN",
+                "text_fr": "Dans l'ensemble, par rapport à votre expérience globale de la formation [FORMATION] sur le campus de [CAMPUS], vous êtes :",
+                "text_en": "Overall, compared to your overall experience of the [FORMATION] program on the [CAMPUS] campus, you are:",
+                "is_optional": False,
+                "options": [
+                    {"option_id": 14, "text_fr": "Totalement satisfait", "text_en": "Totally satisfied", "is_positive": 1},
+                    {"option_id": 15, "text_fr": "Très satisfait", "text_en": "Very satisfied", "is_positive": 1},
+                    {"option_id": 16, "text_fr": "Plutôt satisfait", "text_en": "Somewhat satisfied", "is_positive": 1},
+                    {"option_id": 17, "text_fr": "Plutôt pas satisfait", "text_en": "Somewhat dissatisfied", "is_positive": 0},
+                    {"option_id": 18, "text_fr": "Pas du tout satisfait", "text_en": "Not at all satisfied", "is_positive": 0},
+                    {"option_id": 19, "text_fr": "Totalement insatisfait", "text_en": "Totally dissatisfied", "is_positive": 0},
+                ],
+            },
+            {
+                "question_id": 7,
+                "question_type": "QCM_Insatisfaction",
+                "language": "FR_EN",
+                "text_fr": "Votre insatisfaction est liée à un ou plusieurs des éléments suivants :",
+                "text_en": "Your dissatisfaction is related to one or more of the following factors:",
+                "is_optional": False,
+                "options": [
+                    {"option_id": 20, "text_fr": "L'emploi du temps", "text_en": "Timetable", "is_positive": None},
+                    {"option_id": 21, "text_fr": "Les examens et évaluations", "text_en": "Exams and assessments", "is_positive": None},
+                    {"option_id": 22, "text_fr": "La disponibilité du Responsable Pédagogique", "text_en": "Availability of the Academic Advisor", "is_positive": None},
+                    {"option_id": 23, "text_fr": "L'accompagnement du Responsable Pédagogique", "text_en": "Support from the Academic Advisor", "is_positive": None},
+                ],
+            },
+            {
+                "question_id": 8,
+                "question_type": "Question_ouverte",
+                "language": "FR_EN",
+                "text_fr": "Expliquez précisément en quoi vous n'êtes pas satisfait de votre expérience étudiante à l'EPF. N'hésitez par exemple à illustrer votre avis par des exemples.",
+                "text_en": "Explain precisely why you might feel dissatisfied by your student experience at EPF. Don't hesitate to illustrate your opinion with examples.",
+                "is_optional": False,
+                "options": [],
+            },
+            {
+                "question_id": 9,
+                "question_type": "Question_ouverte",
+                "language": "FR_EN",
+                "text_fr": "Malgré votre réponse précédente, quels éléments positifs pouvez-vous quand même retenir ?",
+                "text_en": "Despite your previous answer, what positive aspects can you still take away from this?",
+                "is_optional": True,
+                "options": [],
+            },
+            {
+                "question_id": 10,
+                "question_type": "Question_ouverte",
+                "language": "FR_EN",
+                "text_fr": "Expliquez précisément en quoi vous êtes satisfait de votre expérience étudiante à l'EPF. N'hésitez pas à illustrer votre avis par des exemples.",
+                "text_en": "Explain precisely why you might feel satisfied by your student experience at EPF. Don't hesitate to illustrate your opinion with examples.",
+                "is_optional": True,
+                "options": [],
+            },
+        ],
+    },
+    {
+        "section_id": 3,
+        "template_id": 1,
+        "name": "Module / Enseignant",
+        "order": 3,
+        "section_type": "ME",
+        "questions": [
+            {
+                "question_id": 11,
+                "question_type": "QCU_Attendance",
+                "language": "FR_EN",
+                "text_fr": "Avez-vous suivi ce module ?",
+                "text_en": "Did you take this module?",
+                "is_optional": False,
+                "options": [
+                    {"option_id": 24, "text_fr": "Oui", "text_en": "Yes", "is_positive": 1},
+                    {"option_id": 25, "text_fr": "Non", "text_en": "No", "is_positive": 0},
+                ],
+            },
+            {
+                "question_id": 12,
+                "question_type": "QCU_Satisfaction",
+                "language": "FR_EN",
+                "text_fr": "Dans l'ensemble, pour le module [MODULE] avec l'enseignant [ENSEIGNANT], en tenant compte de l'organisation, des ressources et de la pédagogie, vous êtes :",
+                "text_en": "Overall, for the module [MODULE] with the teacher [ENSEIGNANT], taking into account the organization, resources and pedagogy, you are:",
+                "is_optional": False,
+                "options": [
+                    {"option_id": 26, "text_fr": "Totalement satisfait", "text_en": "Totally satisfied", "is_positive": 1},
+                    {"option_id": 27, "text_fr": "Très satisfait", "text_en": "Very satisfied", "is_positive": 1},
+                    {"option_id": 28, "text_fr": "Plutôt satisfait", "text_en": "Somewhat satisfied", "is_positive": 1},
+                    {"option_id": 29, "text_fr": "Plutôt pas satisfait", "text_en": "Somewhat dissatisfied", "is_positive": 0},
+                    {"option_id": 30, "text_fr": "Pas du tout satisfait", "text_en": "Not at all satisfied", "is_positive": 0},
+                    {"option_id": 31, "text_fr": "Totalement insatisfait", "text_en": "Totally dissatisfied", "is_positive": 0},
+                ],
+            },
+            {
+                "question_id": 13,
+                "question_type": "QCM_Insatisfaction",
+                "language": "FR_EN",
+                "text_fr": "Votre insatisfaction est liée à un ou plusieurs des éléments suivants :",
+                "text_en": "Your dissatisfaction is related to one or more of the following factors:",
+                "is_optional": False,
+                "options": [
+                    {"option_id": 32, "text_fr": "L'organisation des séances et du module", "text_en": "The organization of the sessions and of the module", "is_positive": None},
+                    {"option_id": 33, "text_fr": "Les pré-requis et les objectifs du module", "text_en": "The prerequisites and objectives of the module", "is_positive": None},
+                    {"option_id": 34, "text_fr": "Les ressources pédagogiques mises à disposition", "text_en": "The teaching resources made available", "is_positive": None},
+                    {"option_id": 35, "text_fr": "Les évaluations associées au module", "text_en": "The assessments associated with the module", "is_positive": None},
+                    {"option_id": 36, "text_fr": "L'intérêt du module dans le cursus", "text_en": "The relevance of the module in the program", "is_positive": None},
+                    {"option_id": 37, "text_fr": "Les explications et les retours de l'enseignant", "text_en": "The teacher's explanations and feedback", "is_positive": None},
+                    {"option_id": 38, "text_fr": "L'implication et la disponibilité de l'enseignant", "text_en": "The teacher's involvement and availability", "is_positive": None},
+                    {"option_id": 39, "text_fr": "L'attitude professionnelle et juste de l'enseignant", "text_en": "The teacher's professional and fair attitude", "is_positive": None},
+                ],
+            },
+            {
+                "question_id": 14,
+                "question_type": "Question_ouverte",
+                "language": "FR_EN",
+                "text_fr": "Expliquez précisément en quoi vous n'êtes pas satisfait du ou des points choisis ci-dessus. N'hésitez pas à illustrer votre avis par des exemples.",
+                "text_en": "Explain specifically why you are not satisfied with the point(s) chosen above. Please feel free to illustrate your opinion with examples.",
+                "is_optional": False,
+                "options": [],
+            },
+            {
+                "question_id": 15,
+                "question_type": "Question_ouverte",
+                "language": "FR_EN",
+                "text_fr": "Malgré votre réponse précédente, quels éléments positifs pouvez-vous quand même retenir ?",
+                "text_en": "Despite your previous answer, what positive aspects can you still take away from this?",
+                "is_optional": True,
+                "options": [],
+            },
+            {
+                "question_id": 16,
+                "question_type": "Question_ouverte",
+                "language": "FR_EN",
+                "text_fr": "Expliquez précisément en quoi vous êtes satisfait par l'expérience de ce module avec cet enseignant(e). N'hésitez pas à illustrer votre avis par des exemples.",
+                "text_en": "Explain precisely why you might feel satisfied by your experience in this course with this teacher. Don't hesitate to illustrate your opinion with examples.",
+                "is_optional": True,
+                "options": [],
+            },
+        ],
+    },
+    {
+        "section_id": 4,
+        "template_id": 1,
+        "name": "Recommandation",
+        "order": 4,
+        "section_type": "R",
+        "questions": [
+            {
+                "question_id": 17,
+                "question_type": "NPS",
+                "language": "FR_EN",
+                "text_fr": "Seriez-vous prêts à recommander la formation à un ami ?",
+                "text_en": "Would you recommend the program to a friend?",
+                "is_optional": False,
+                "options": [],
+            },
+        ],
+    },
+    {
+        "section_id": 5,
+        "template_id": 2,
+        "name": "Campus",
+        "order": 1,
+        "section_type": "C",
+        "questions": [
+            {
+                "question_id": 18,
+                "question_type": "QCU_Satisfaction",
+                "language": "FR_EN",
+                "text_fr": "Comment évaluez-vous votre satisfaction globale vis-à-vis de la vie sur le campus ?",
+                "text_en": "How would you rate your overall satisfaction with campus life?",
+                "is_optional": False,
+                "options": [
+                    {"option_id": 40, "text_fr": "Totalement satisfait", "text_en": "Totally satisfied", "is_positive": 1},
+                    {"option_id": 41, "text_fr": "Très satisfait", "text_en": "Very satisfied", "is_positive": 1},
+                    {"option_id": 42, "text_fr": "Plutôt satisfait", "text_en": "Somewhat satisfied", "is_positive": 1},
+                    {"option_id": 43, "text_fr": "Plutôt pas satisfait", "text_en": "Somewhat dissatisfied", "is_positive": 0},
+                    {"option_id": 44, "text_fr": "Pas du tout satisfait", "text_en": "Not at all satisfied", "is_positive": 0},
+                    {"option_id": 45, "text_fr": "Totalement insatisfait", "text_en": "Totally dissatisfied", "is_positive": 0},
+                ],
+            },
+            {
+                "question_id": 19,
+                "question_type": "Question_ouverte",
+                "language": "FR_EN",
+                "text_fr": "Avez-vous des suggestions pour améliorer la vie sur le campus ?",
+                "text_en": "Do you have any suggestions to improve campus life?",
+                "is_optional": True,
+                "options": [],
+            },
+        ],
+    },
+    {
+        "section_id": 6,
+        "template_id": 2,
+        "name": "Formation",
+        "order": 2,
+        "section_type": "P",
+        "questions": [
+            {
+                "question_id": 20,
+                "question_type": "QCU_Satisfaction",
+                "language": "FR_EN",
+                "text_fr": "Comment évaluez-vous votre satisfaction globale vis-à-vis de votre formation ce semestre ?",
+                "text_en": "How would you rate your overall satisfaction with your program this semester?",
+                "is_optional": False,
+                "options": [
+                    {"option_id": 46, "text_fr": "Totalement satisfait", "text_en": "Totally satisfied", "is_positive": 1},
+                    {"option_id": 47, "text_fr": "Très satisfait", "text_en": "Very satisfied", "is_positive": 1},
+                    {"option_id": 48, "text_fr": "Plutôt satisfait", "text_en": "Somewhat satisfied", "is_positive": 1},
+                    {"option_id": 49, "text_fr": "Plutôt pas satisfait", "text_en": "Somewhat dissatisfied", "is_positive": 0},
+                    {"option_id": 50, "text_fr": "Pas du tout satisfait", "text_en": "Not at all satisfied", "is_positive": 0},
+                    {"option_id": 51, "text_fr": "Totalement insatisfait", "text_en": "Totally dissatisfied", "is_positive": 0},
+                ],
+            },
+            {
+                "question_id": 21,
+                "question_type": "Question_ouverte",
+                "language": "FR_EN",
+                "text_fr": "Qu'est-ce qui vous a le plus marqué dans votre formation ce semestre ? (positif ou négatif)",
+                "text_en": "What stood out the most to you about your program this semester? (positive or negative)",
+                "is_optional": True,
+                "options": [],
+            },
+        ],
+    },
+    {
+        "section_id": 7,
+        "template_id": 2,
+        "name": "Module / Enseignant",
+        "order": 3,
+        "section_type": "ME",
+        "questions": [
+            {
+                "question_id": 22,
+                "question_type": "QCU_Attendance",
+                "language": "FR_EN",
+                "text_fr": "Avez-vous suivi ce module ?",
+                "text_en": "Did you attend this module?",
+                "is_optional": False,
+                "options": [
+                    {"option_id": 58, "text_fr": "Oui", "text_en": "Yes", "is_positive": 1},
+                    {"option_id": 59, "text_fr": "Non", "text_en": "No", "is_positive": 0},
+                ],
+            },
+            {
+                "question_id": 23,
+                "question_type": "QCU_Satisfaction",
+                "language": "FR_EN",
+                "text_fr": "Comment évaluez-vous ce module et l'enseignant(e) en quelques mots ?",
+                "text_en": "How would you rate this module and the teacher overall?",
+                "is_optional": False,
+                "options": [
+                    {"option_id": 52, "text_fr": "Totalement satisfait", "text_en": "Totally satisfied", "is_positive": 1},
+                    {"option_id": 53, "text_fr": "Très satisfait", "text_en": "Very satisfied", "is_positive": 1},
+                    {"option_id": 54, "text_fr": "Plutôt satisfait", "text_en": "Somewhat satisfied", "is_positive": 1},
+                    {"option_id": 55, "text_fr": "Plutôt pas satisfait", "text_en": "Somewhat dissatisfied", "is_positive": 0},
+                    {"option_id": 56, "text_fr": "Pas du tout satisfait", "text_en": "Not at all satisfied", "is_positive": 0},
+                    {"option_id": 57, "text_fr": "Totalement insatisfait", "text_en": "Totally dissatisfied", "is_positive": 0},
+                ],
+            },
+            {
+                "question_id": 24,
+                "question_type": "Question_ouverte",
+                "language": "FR_EN",
+                "text_fr": "Un commentaire libre sur ce module ou cet(te) enseignant(e) ?",
+                "text_en": "Any free comment about this module or teacher?",
+                "is_optional": True,
+                "options": [],
+            },
+        ],
+    },
+    {
+        "section_id": 8,
+        "template_id": 2,
+        "name": "Recommandation",
+        "order": 4,
+        "section_type": "R",
+        "questions": [
+            {
+                "question_id": 25,
+                "question_type": "NPS",
+                "language": "FR_EN",
+                "text_fr": "Recommanderiez-vous cette formation à un ami ou un collègue ?",
+                "text_en": "Would you recommend this program to a friend or colleague?",
+                "is_optional": False,
+                "options": [],
+            },
+        ],
+    },
+    {
+        "section_id": 9,
+        "template_id": 3,
+        "name": "Module / Enseignant",
+        "order": 1,
+        "section_type": "ME",
+        "questions": [
+            {
+                "question_id": 26,
+                "question_type": "QCU_Attendance",
+                "language": "FR_EN",
+                "text_fr": "Avez-vous participé à ce module ?",
+                "text_en": "Did you participate in this module?",
+                "is_optional": False,
+                "options": [
+                    {"option_id": 60, "text_fr": "Oui", "text_en": "Yes", "is_positive": 1},
+                    {"option_id": 61, "text_fr": "Non", "text_en": "No", "is_positive": 0},
+                ],
+            },
+            {
+                "question_id": 27,
+                "question_type": "QCU_Satisfaction",
+                "language": "FR_EN",
+                "text_fr": "Dans l'ensemble, êtes-vous satisfait(e) de la qualité pédagogique de ce module ?",
+                "text_en": "Overall, are you satisfied with the teaching quality of this module?",
+                "is_optional": False,
+                "options": [
+                    {"option_id": 62, "text_fr": "Totalement satisfait", "text_en": "Totally satisfied", "is_positive": 1},
+                    {"option_id": 63, "text_fr": "Très satisfait", "text_en": "Very satisfied", "is_positive": 1},
+                    {"option_id": 64, "text_fr": "Plutôt satisfait", "text_en": "Somewhat satisfied", "is_positive": 1},
+                    {"option_id": 65, "text_fr": "Plutôt pas satisfait", "text_en": "Somewhat dissatisfied", "is_positive": 0},
+                    {"option_id": 66, "text_fr": "Pas du tout satisfait", "text_en": "Not at all satisfied", "is_positive": 0},
+                    {"option_id": 67, "text_fr": "Totalement insatisfait", "text_en": "Totally dissatisfied", "is_positive": 0},
+                ],
+            },
+            {
+                "question_id": 28,
+                "question_type": "QCM_Insatisfaction",
+                "language": "FR_EN",
+                "text_fr": "Si vous n'êtes pas satisfait(e), quels aspects ont posé problème ?",
+                "text_en": "If you are not satisfied, which aspects were problematic?",
+                "is_optional": False,
+                "options": [
+                    {"option_id": 68, "text_fr": "L'organisation des séances", "text_en": "The organization of sessions", "is_positive": None},
+                    {"option_id": 69, "text_fr": "Les objectifs et pré-requis du module", "text_en": "The module objectives and prerequisites", "is_positive": None},
+                    {"option_id": 70, "text_fr": "Les ressources pédagogiques", "text_en": "Teaching resources", "is_positive": None},
+                    {"option_id": 71, "text_fr": "Les méthodes d'évaluation", "text_en": "Assessment methods", "is_positive": None},
+                    {"option_id": 72, "text_fr": "La qualité des explications", "text_en": "Quality of explanations", "is_positive": None},
+                    {"option_id": 73, "text_fr": "La disponibilité de l'enseignant(e)", "text_en": "Teacher availability", "is_positive": None},
+                ],
+            },
+            {
+                "question_id": 29,
+                "question_type": "Question_ouverte",
+                "language": "FR_EN",
+                "text_fr": "Quels points forts avez-vous appréciés dans ce module ?",
+                "text_en": "What strengths did you appreciate in this module?",
+                "is_optional": True,
+                "options": [],
+            },
+            {
+                "question_id": 30,
+                "question_type": "Question_ouverte",
+                "language": "FR_EN",
+                "text_fr": "Quelles améliorations suggèreriez-vous pour ce module ?",
+                "text_en": "What improvements would you suggest for this module?",
+                "is_optional": True,
+                "options": [],
+            },
+        ],
+    },
+    {
+        "section_id": 10,
+        "template_id": 3,
+        "name": "Recommandation",
+        "order": 2,
+        "section_type": "R",
+        "questions": [
+            {
+                "question_id": 31,
+                "question_type": "NPS",
+                "language": "FR_EN",
+                "text_fr": "Dans quelle mesure recommanderiez-vous cette formation à quelqu'un de votre entourage ?",
+                "text_en": "To what extent would you recommend this program to someone you know?",
+                "is_optional": False,
+                "options": [],
+            },
+        ],
+    },
+]
+
+
 def seed_sections(session: Session):
-    sections_data = [
-        {"template_id": 1, "section_id": 1, "name": "Campus",             "order": 1, "section_type": "C"},
-        {"template_id": 1, "section_id": 2, "name": "Formation",          "order": 2, "section_type": "P"},
-        {"template_id": 1, "section_id": 3, "name": "Module / Enseignant","order": 3, "section_type": "ME"},
-        {"template_id": 1, "section_id": 4, "name": "Recommandation",     "order": 4, "section_type": "R"},
-
-        {"template_id": 2, "section_id": 5, "name": "Campus",             "order": 1, "section_type": "C"},
-        {"template_id": 2, "section_id": 6, "name": "Formation",          "order": 2, "section_type": "P"},
-        {"template_id": 2, "section_id": 7, "name": "Module / Enseignant","order": 3, "section_type": "ME"},
-        {"template_id": 2, "section_id": 8, "name": "Recommandation",     "order": 4, "section_type": "R"},
-
-        {"template_id": 3, "section_id": 9,  "name": "Module / Enseignant","order": 1, "section_type": "ME"},
-        {"template_id": 3, "section_id": 10, "name": "Recommandation",     "order": 2, "section_type": "R"},
-    ]
-    for data in sections_data:
-        session.merge(Section(**data))
+    for section in SEEDED_SECTIONS:
+        columns = {name: value for name, value in section.items() if name != "questions"}
+        session.merge(Section(**columns))
     session.commit()
 
 
 def seed_questions(session: Session):
-    questions_data = [
-        (
-            1,
-            "QCU_Satisfaction",
-            "FR_EN",
-            "Dans l'ensemble, par rapport à votre expérience étudiante à l'EPF sur le campus de [CAMPUS], vous êtes :",
-            "Overall, compared to your student experience at EPF on the [CAMPUS] campus, you are:",
-            False,
-        ),
-        (
-            1,
-            "QCM_Insatisfaction",
-            "FR_EN",
-            "Votre insatisfaction est liée à un ou plusieurs des éléments suivants :",
-            "Your dissatisfaction is related to one or more of the following factors:",
-            False,
-        ),
-        (
-            1,
-            "Question_ouverte",
-            "FR_EN",
-            "Expliquez précisément en quoi vous n'êtes pas satisfait de votre expérience étudiante à l'EPF. N'hésitez pas à illustrer votre avis par des exemples et à proposer des pistes d'amélioration.",
-            "Explain precisely why you might feel dissatisfied by your student experience at EPF. Don't hesitate to illustrate your opinion with examples and to suggest ways for improvement.",
-            False,
-        ),
-        (
-            1,
-            "Question_ouverte",
-            "FR_EN",
-            "Malgré votre réponse précédente, quels éléments positifs pouvez-vous quand même retenir ?",
-            "Despite your previous answer, what positive aspects can you still take away from this?",
-            True,
-        ),
-        (
-            1,
-            "Question_ouverte",
-            "FR_EN",
-            "Expliquez précisément en quoi vous êtes satisfait de votre expérience étudiante à l'EPF. N'hésitez pas à illustrer votre avis par des exemples.",
-            "Explain precisely why you might feel satisfied by your student experience at EPF. Don't hesitate to illustrate your opinion with examples.",
-            True,
-        ),
-        (
-            2,
-            "QCU_Satisfaction",
-            "FR_EN",
-            "Dans l'ensemble, par rapport à votre expérience globale de la formation [FORMATION] sur le campus de [CAMPUS], vous êtes :",
-            "Overall, compared to your overall experience of the [FORMATION] program on the [CAMPUS] campus, you are:",
-            False,
-        ),
-        (
-            2,
-            "QCM_Insatisfaction",
-            "FR_EN",
-            "Votre insatisfaction est liée à un ou plusieurs des éléments suivants :",
-            "Your dissatisfaction is related to one or more of the following factors:",
-            False,
-        ),
-        (
-            2,
-            "Question_ouverte",
-            "FR_EN",
-            "Expliquez précisément en quoi vous n'êtes pas satisfait de votre expérience étudiante à l'EPF. N'hésitez par exemple à illustrer votre avis par des exemples.",
-            "Explain precisely why you might feel dissatisfied by your student experience at EPF. Don't hesitate to illustrate your opinion with examples.",
-            False,
-        ),
-        (
-            2,
-            "Question_ouverte",
-            "FR_EN",
-            "Malgré votre réponse précédente, quels éléments positifs pouvez-vous quand même retenir ?",
-            "Despite your previous answer, what positive aspects can you still take away from this?",
-            True,
-        ),
-        (
-            2,
-            "Question_ouverte",
-            "FR_EN",
-            "Expliquez précisément en quoi vous êtes satisfait de votre expérience étudiante à l'EPF. N'hésitez pas à illustrer votre avis par des exemples.",
-            "Explain precisely why you might feel satisfied by your student experience at EPF. Don't hesitate to illustrate your opinion with examples.",
-            True,
-        ),
-        (
-            3,
-            "QCU_Attendance",
-            "FR_EN",
-            "Avez-vous suivi ce module ?",
-            "Did you take this module?",
-            False,
-        ),
-        (
-            3,
-            "QCU_Satisfaction",
-            "FR_EN",
-            "Dans l'ensemble, pour le module [MODULE] avec l'enseignant [ENSEIGNANT], en tenant compte de l'organisation, des ressources et de la pédagogie, vous êtes :",
-            "Overall, for the module [MODULE] with the teacher [ENSEIGNANT], taking into account the organization, resources and pedagogy, you are:",
-            False,
-        ),
-        (
-            3,
-            "QCM_Insatisfaction",
-            "FR_EN",
-            "Votre insatisfaction est liée à un ou plusieurs des éléments suivants :",
-            "Your dissatisfaction is related to one or more of the following factors:",
-            False,
-        ),
-        (
-            3,
-            "Question_ouverte",
-            "FR_EN",
-            "Expliquez précisément en quoi vous n'êtes pas satisfait du ou des points choisis ci-dessus. N'hésitez pas à illustrer votre avis par des exemples.",
-            "Explain specifically why you are not satisfied with the point(s) chosen above. Please feel free to illustrate your opinion with examples.",
-            False,
-        ),
-        (
-            3,
-            "Question_ouverte",
-            "FR_EN",
-            "Malgré votre réponse précédente, quels éléments positifs pouvez-vous quand même retenir ?",
-            "Despite your previous answer, what positive aspects can you still take away from this?",
-            True,
-        ),
-        (
-            3,
-            "Question_ouverte",
-            "FR_EN",
-            "Expliquez précisément en quoi vous êtes satisfait par l'expérience de ce module avec cet enseignant(e). N'hésitez pas à illustrer votre avis par des exemples.",
-            "Explain precisely why you might feel satisfied by your experience in this course with this teacher. Don't hesitate to illustrate your opinion with examples.",
-            True,
-        ),
-        (
-            4,
-            "NPS",
-            "FR_EN",
-            "Seriez-vous prêts à recommander la formation à un ami ?",
-            "Would you recommend the program to a friend?",
-            False,
-        ),
-    ]
-
-    questions_data += [
-        (5, "QCU_Satisfaction",  "FR_EN",
-         "Comment évaluez-vous votre satisfaction globale vis-à-vis de la vie sur le campus ?",
-         "How would you rate your overall satisfaction with campus life?", False),
-        (5, "Question_ouverte",  "FR_EN",
-         "Avez-vous des suggestions pour améliorer la vie sur le campus ?",
-         "Do you have any suggestions to improve campus life?", True),
-
-        (6, "QCU_Satisfaction",  "FR_EN",
-         "Comment évaluez-vous votre satisfaction globale vis-à-vis de votre formation ce semestre ?",
-         "How would you rate your overall satisfaction with your program this semester?", False),
-        (6, "Question_ouverte",  "FR_EN",
-         "Qu'est-ce qui vous a le plus marqué dans votre formation ce semestre ? (positif ou négatif)",
-         "What stood out the most to you about your program this semester? (positive or negative)", True),
-
-        (7, "QCU_Attendance",   "FR_EN",
-         "Avez-vous suivi ce module ?",
-         "Did you attend this module?", False),
-        (7, "QCU_Satisfaction", "FR_EN",
-         "Comment évaluez-vous ce module et l'enseignant(e) en quelques mots ?",
-         "How would you rate this module and the teacher overall?", False),
-        (7, "Question_ouverte", "FR_EN",
-         "Un commentaire libre sur ce module ou cet(te) enseignant(e) ?",
-         "Any free comment about this module or teacher?", True),
-
-        (8, "NPS", "FR_EN",
-         "Recommanderiez-vous cette formation à un ami ou un collègue ?",
-         "Would you recommend this program to a friend or colleague?", False),
-    ]
-
-    questions_data += [
-        (9, "QCU_Attendance",      "FR_EN",
-         "Avez-vous participé à ce module ?",
-         "Did you participate in this module?", False),
-        (9, "QCU_Satisfaction",    "FR_EN",
-         "Dans l'ensemble, êtes-vous satisfait(e) de la qualité pédagogique de ce module ?",
-         "Overall, are you satisfied with the teaching quality of this module?", False),
-        (9, "QCM_Insatisfaction",  "FR_EN",
-         "Si vous n'êtes pas satisfait(e), quels aspects ont posé problème ?",
-         "If you are not satisfied, which aspects were problematic?", False),
-        (9, "Question_ouverte",    "FR_EN",
-         "Quels points forts avez-vous appréciés dans ce module ?",
-         "What strengths did you appreciate in this module?", True),
-        (9, "Question_ouverte",    "FR_EN",
-         "Quelles améliorations suggèreriez-vous pour ce module ?",
-         "What improvements would you suggest for this module?", True),
-
-        (10, "NPS", "FR_EN",
-         "Dans quelle mesure recommanderiez-vous cette formation à quelqu'un de votre entourage ?",
-         "To what extent would you recommend this program to someone you know?", False),
-    ]
-
-    for question_id, q_data in enumerate(questions_data, start=1):
-        question = Question(
-            question_id=question_id,
-            section_id=q_data[0],
-            question_type=q_data[1],
-            language=q_data[2],
-            text_fr=q_data[3],
-            text_en=q_data[4],
-            is_optional=q_data[5],
-        )
-        session.merge(question)
+    for section in SEEDED_SECTIONS:
+        for question in section["questions"]:
+            columns = {name: value for name, value in question.items() if name != "options"}
+            session.merge(Question(section_id=section["section_id"], **columns))
     session.commit()
 
 
 def seed_options(session: Session):
-    options_data = [
-        (1, "Totalement satisfait", "Totally satisfied", 1),
-        (1, "Très satisfait", "Very satisfied", 1),
-        (1, "Plutôt satisfait", "Somewhat satisfied", 1),
-        (1, "Plutôt pas satisfait", "Somewhat dissatisfied", 0),
-        (1, "Pas du tout satisfait", "Not at all satisfied", 0),
-        (1, "Totalement insatisfait", "Totally dissatisfied", 0),
-        (2, "La scolarité", "The scolarity service", None),
-        (2, "Le service des examens", "The examination service", None),
-        (2, "La direction", "The management", None),
-        (2, "L'expérience associative", "The associative experience", None),
-        (
-            2,
-            "Les locaux et les moyens à disposition",
-            "The buildings and resources available",
-            None,
-        ),
-        (2, "L'ambiance entre les élèves", "The atmosphere among students", None),
-        (2, "L'ambiance avec le personnel", "The atmosphere with staff", None),
-        (6, "Totalement satisfait", "Totally satisfied", 1),
-        (6, "Très satisfait", "Very satisfied", 1),
-        (6, "Plutôt satisfait", "Somewhat satisfied", 1),
-        (6, "Plutôt pas satisfait", "Somewhat dissatisfied", 0),
-        (6, "Pas du tout satisfait", "Not at all satisfied", 0),
-        (6, "Totalement insatisfait", "Totally dissatisfied", 0),
-        (7, "L'emploi du temps", "Timetable", None),
-        (7, "Les examens et évaluations", "Exams and assessments", None),
-        (
-            7,
-            "La disponibilité du Responsable Pédagogique",
-            "Availability of the Academic Advisor",
-            None,
-        ),
-        (
-            7,
-            "L'accompagnement du Responsable Pédagogique",
-            "Support from the Academic Advisor",
-            None,
-        ),
-        (11, "Oui", "Yes", 1),
-        (11, "Non", "No", 0),
-        (12, "Totalement satisfait", "Totally satisfied", 1),
-        (12, "Très satisfait", "Very satisfied", 1),
-        (12, "Plutôt satisfait", "Somewhat satisfied", 1),
-        (12, "Plutôt pas satisfait", "Somewhat dissatisfied", 0),
-        (12, "Pas du tout satisfait", "Not at all satisfied", 0),
-        (12, "Totalement insatisfait", "Totally dissatisfied", 0),
-        (
-            13,
-            "L'organisation des séances et du module",
-            "The organization of the sessions and of the module",
-            None,
-        ),
-        (
-            13,
-            "Les pré-requis et les objectifs du module",
-            "The prerequisites and objectives of the module",
-            None,
-        ),
-        (
-            13,
-            "Les ressources pédagogiques mises à disposition",
-            "The teaching resources made available",
-            None,
-        ),
-        (
-            13,
-            "Les évaluations associées au module",
-            "The assessments associated with the module",
-            None,
-        ),
-        (
-            13,
-            "L'intérêt du module dans le cursus",
-            "The relevance of the module in the program",
-            None,
-        ),
-        (
-            13,
-            "Les explications et les retours de l'enseignant",
-            "The teacher's explanations and feedback",
-            None,
-        ),
-        (
-            13,
-            "L'implication et la disponibilité de l'enseignant",
-            "The teacher's involvement and availability",
-            None,
-        ),
-        (
-            13,
-            "L'attitude professionnelle et juste de l'enseignant",
-            "The teacher's professional and fair attitude",
-            None,
-        ),
-    ]
-
-    SATISFACTION = [
-        ("Totalement satisfait",    "Totally satisfied",       1),
-        ("Très satisfait",          "Very satisfied",           1),
-        ("Plutôt satisfait",        "Somewhat satisfied",       1),
-        ("Plutôt pas satisfait",    "Somewhat dissatisfied",    0),
-        ("Pas du tout satisfait",   "Not at all satisfied",     0),
-        ("Totalement insatisfait",  "Totally dissatisfied",     0),
-    ]
-    OUI_NON = [("Oui", "Yes", 1), ("Non", "No", 0)]
-
-    for qid in (18, 20, 23):
-        for fr, en, pos in SATISFACTION:
-            options_data.append((qid, fr, en, pos))
-    for fr, en, pos in OUI_NON:
-        options_data.append((22, fr, en, pos))
-
-    for fr, en, pos in OUI_NON:
-        options_data.append((26, fr, en, pos))
-    for fr, en, pos in SATISFACTION:
-        options_data.append((27, fr, en, pos))
-    for fr, en in [
-        ("L'organisation des séances",             "The organization of sessions"),
-        ("Les objectifs et pré-requis du module",  "The module objectives and prerequisites"),
-        ("Les ressources pédagogiques",            "Teaching resources"),
-        ("Les méthodes d'évaluation",              "Assessment methods"),
-        ("La qualité des explications",            "Quality of explanations"),
-        ("La disponibilité de l'enseignant(e)",    "Teacher availability"),
-    ]:
-        options_data.append((28, fr, en, None))
-
-    for opt_data in options_data:
-        option = Option(
-            question_id=opt_data[0],
-            text_fr=opt_data[1],
-            text_en=opt_data[2],
-            is_positive=opt_data[3],
-        )
-        session.merge(option)
+    for section in SEEDED_SECTIONS:
+        for question in section["questions"]:
+            for option in question["options"]:
+                session.merge(Option(question_id=question["question_id"], **option))
     session.commit()
 
 
@@ -617,233 +726,166 @@ def seed_surveys(session: Session):
     session.commit()
 
 
-def seed_modules(session: Session):
-    modules_data = [
-        (
-            1,
-            "Introduction to Cloud",
-            "Théo B.",
-            "UE1 – Software as a Service",
-            0,
-            0,
-            1,
-            1,
-        ),
-        (
-            2,
-            "Coding Agents Management",
-            "Xavier C.",
-            "UE1 – Software as a Service",
-            0,
-            0,
-            1,
-            1,
-        ),
-        (
-            3,
-            "Complex Web Services",
-            "Xavier C.",
-            "UE1 – Software as a Service",
-            0,
-            0,
-            1,
-            1,
-        ),
-        (
-            4,
-            "Machine Learning and Deep Learning",
-            "Thalita D.",
-            "UE2 – Machine Learning Theory & Practice",
-            0,
-            0,
-            1,
-            1,
-        ),
-        (
-            5,
-            "Natural Language Processing",
-            "Maksim K.",
-            "UE2 – Machine Learning Theory & Practice",
-            0,
-            0,
-            1,
-            1,
-        ),
-        (
-            6,
-            "GenAI : Applied Large Language Models",
-            "Enzo F.",
-            "UE2 – Machine Learning Theory & Practice",
-            0,
-            0,
-            1,
-            1,
-        ),
-        (
-            7,
-            "Data Governance and Data Quality Management",
-            "Cédrine M., Daniel B.",
-            "UE3 – Data Strategy",
-            0,
-            0,
-            1,
-            1,
-        ),
-        (
-            8,
-            "Cybersecurity and Data Protection",
-            "Florian L.",
-            "UE3 – Data Strategy",
-            0,
-            0,
-            1,
-            1,
-        ),
-        (
-            9,
-            "Analytics & Experimentation",
-            "Issame B.",
-            "UE3 – Data Strategy",
-            0,
-            0,
-            1,
-            1,
-        ),
-        (
-            10,
-            "Data and Ethics",
-            "Ikram C.",
-            "UE4 – Responsible Data Science",
-            0,
-            0,
-            1,
-            1,
-        ),
-        (
-            11,
-            "Data Law",
-            "Joey B. F., Robert R., Hannah G.",
-            "UE4 – Responsible Data Science",
-            0,
-            0,
-            1,
-            1,
-        ),
-        (
-            12,
-            "Socio-Ecological impact of IT",
-            "Sonia T., Sylvie M.",
-            "UE4 – Responsible Data Science",
-            0,
-            0,
-            1,
-            1,
-        ),
-        (
-            13,
-            "Unmodelable Reality",
-            "Valentin B.",
-            "UE4 – Responsible Data Science",
-            0,
-            0,
-            1,
-            1,
-        ),
-        (
-            14,
-            "Time Series Analysis",
-            "Abdoul Salam D.",
-            "UE5A – Advanced Machine Learning",
-            0,
-            0,
-            1,
-            1,
-        ),
-        (
-            15,
-            "From Poc to Prod",
-            "Guillaume D.",
-            "UE5A – Advanced Machine Learning",
-            0,
-            0,
-            1,
-            1,
-        ),
-        (
-            16,
-            "Data Mining and Machine Learning on Graphs",
-            "Domenico M.",
-            "UE5A – Advanced Machine Learning",
-            0,
-            0,
-            1,
-            1,
-        ),
-        (
-            17,
-            "Remote Sensing and Computer Vision with Machine Learning",
-            "Abelle C., Antoine G.",
-            "UE5A – Advanced Machine Learning",
-            0,
-            0,
-            1,
-            1,
-        ),
-        (
-            18,
-            "Semester's project (Agile Coach)",
-            "Olivier D., Luigi N.",
-            "UE6A – Major’s Project S9",
-            0,
-            1,
-            1,
-            1,
-        ),
-        (
-            19,
-            "Semester's project (Engineering Coach)",
-            "Thalita D., Xavier C.",
-            "UE6A – Major’s Project S9",
-            0,
-            1,
-            1,
-            1,
-        ),
-        (
-            20,
-            "Professionalization",
-            "Louis G.",
-            "UE6A – Major’s Project S9",
-            0,
-            0,
-            1,
-            1,
-        ),
-    ]
+SEEDED_MODULES = [
+    {
+        "module_id": 1,
+        "name": "Introduction to Cloud",
+        "teacher": "Théo B.",
+        "ue": "UE1 – Software as a Service",
+        "one_teacher_in_list": False,
+    },
+    {
+        "module_id": 2,
+        "name": "Coding Agents Management",
+        "teacher": "Xavier C.",
+        "ue": "UE1 – Software as a Service",
+        "one_teacher_in_list": False,
+    },
+    {
+        "module_id": 3,
+        "name": "Complex Web Services",
+        "teacher": "Xavier C.",
+        "ue": "UE1 – Software as a Service",
+        "one_teacher_in_list": False,
+    },
+    {
+        "module_id": 4,
+        "name": "Machine Learning and Deep Learning",
+        "teacher": "Thalita D.",
+        "ue": "UE2 – Machine Learning Theory & Practice",
+        "one_teacher_in_list": False,
+    },
+    {
+        "module_id": 5,
+        "name": "Natural Language Processing",
+        "teacher": "Maksim K.",
+        "ue": "UE2 – Machine Learning Theory & Practice",
+        "one_teacher_in_list": False,
+    },
+    {
+        "module_id": 6,
+        "name": "GenAI : Applied Large Language Models",
+        "teacher": "Enzo F.",
+        "ue": "UE2 – Machine Learning Theory & Practice",
+        "one_teacher_in_list": False,
+    },
+    {
+        "module_id": 7,
+        "name": "Data Governance and Data Quality Management",
+        "teacher": "Cédrine M., Daniel B.",
+        "ue": "UE3 – Data Strategy",
+        "one_teacher_in_list": False,
+    },
+    {
+        "module_id": 8,
+        "name": "Cybersecurity and Data Protection",
+        "teacher": "Florian L.",
+        "ue": "UE3 – Data Strategy",
+        "one_teacher_in_list": False,
+    },
+    {
+        "module_id": 9,
+        "name": "Analytics & Experimentation",
+        "teacher": "Issame B.",
+        "ue": "UE3 – Data Strategy",
+        "one_teacher_in_list": False,
+    },
+    {
+        "module_id": 10,
+        "name": "Data and Ethics",
+        "teacher": "Ikram C.",
+        "ue": "UE4 – Responsible Data Science",
+        "one_teacher_in_list": False,
+    },
+    {
+        "module_id": 11,
+        "name": "Data Law",
+        "teacher": "Joey B. F., Robert R., Hannah G.",
+        "ue": "UE4 – Responsible Data Science",
+        "one_teacher_in_list": False,
+    },
+    {
+        "module_id": 12,
+        "name": "Socio-Ecological impact of IT",
+        "teacher": "Sonia T., Sylvie M.",
+        "ue": "UE4 – Responsible Data Science",
+        "one_teacher_in_list": False,
+    },
+    {
+        "module_id": 13,
+        "name": "Unmodelable Reality",
+        "teacher": "Valentin B.",
+        "ue": "UE4 – Responsible Data Science",
+        "one_teacher_in_list": False,
+    },
+    {
+        "module_id": 14,
+        "name": "Time Series Analysis",
+        "teacher": "Abdoul Salam D.",
+        "ue": "UE5A – Advanced Machine Learning",
+        "one_teacher_in_list": False,
+    },
+    {
+        "module_id": 15,
+        "name": "From Poc to Prod",
+        "teacher": "Guillaume D.",
+        "ue": "UE5A – Advanced Machine Learning",
+        "one_teacher_in_list": False,
+    },
+    {
+        "module_id": 16,
+        "name": "Data Mining and Machine Learning on Graphs",
+        "teacher": "Domenico M.",
+        "ue": "UE5A – Advanced Machine Learning",
+        "one_teacher_in_list": False,
+    },
+    {
+        "module_id": 17,
+        "name": "Remote Sensing and Computer Vision with Machine Learning",
+        "teacher": "Abelle C., Antoine G.",
+        "ue": "UE5A – Advanced Machine Learning",
+        "one_teacher_in_list": False,
+    },
+    {
+        "module_id": 18,
+        "name": "Semester's project (Agile Coach)",
+        "teacher": "Olivier D., Luigi N.",
+        "ue": "UE6A – Major’s Project S9",
+        "one_teacher_in_list": True,
+    },
+    {
+        "module_id": 19,
+        "name": "Semester's project (Engineering Coach)",
+        "teacher": "Thalita D., Xavier C.",
+        "ue": "UE6A – Major’s Project S9",
+        "one_teacher_in_list": True,
+    },
+    {
+        "module_id": 20,
+        "name": "Professionalization",
+        "teacher": "Louis G.",
+        "ue": "UE6A – Major’s Project S9",
+        "one_teacher_in_list": False,
+    },
+]
 
+
+def seed_modules(session: Session):
     for survey_data in SEEDED_SURVEYS:
-        module_offset = (survey_data["survey_id"] - 1) * len(modules_data)
-        for m_data in modules_data:
-            module = Module(
-                module_id=m_data[0] + module_offset,
-                name=m_data[1],
-                teacher=m_data[2],
-                ue=m_data[3],
-                one_teacher_in_list=bool(m_data[5]),
-                template_id=m_data[6],
-                survey_id=survey_data["survey_id"],
-            )
-            session.merge(module)
+        module_offset = (survey_data["survey_id"] - 1) * len(SEEDED_MODULES)
+        for module in SEEDED_MODULES:
+            columns = {**module, "module_id": module["module_id"] + module_offset}
+            session.merge(Module(survey_id=survey_data["survey_id"], **columns))
     session.commit()
 
 
 def seed_respondents(session: Session):
     for survey_data in SEEDED_SURVEYS:
-        for _submission_id, user_id, created_at in SEEDED_SUBMISSIONS:
+        for seeded in SEEDED_SUBMISSIONS:
             respondent = Respondent(
                 survey_id=survey_data["survey_id"],
-                user_id=user_id,
-                submission_date=created_at,
+                user_id=seeded["user_id"],
+                submission_date=seeded["created_at"],
             )
             session.merge(respondent)
     session.commit()
@@ -855,11 +897,11 @@ def seed_submissions(session: Session):
         submission_offset = (
             survey_data["survey_id"] - 1
         ) * submissions_per_survey
-        for submission_id, _user_id, created_at in SEEDED_SUBMISSIONS:
+        for seeded in SEEDED_SUBMISSIONS:
             submission = Submission(
                 survey_id=survey_data["survey_id"],
-                submission_id=submission_id + submission_offset,
-                created_at=created_at,
+                submission_id=seeded["submission_id"] + submission_offset,
+                created_at=seeded["created_at"],
             )
             session.merge(submission)
     session.commit()

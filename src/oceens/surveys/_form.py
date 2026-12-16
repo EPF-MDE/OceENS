@@ -2,9 +2,9 @@ from dataclasses import dataclass
 
 from sqlmodel import Session, select
 
-from oceens.models import Module, Program, Survey, Template
+from oceens.models import Module, Program, Survey, SurveyStatus, Template
 from oceens.services.helpers import teacher_sort_key
-from oceens.surveys._survey import DRAFT, get_survey
+from oceens.surveys._survey import get_survey
 
 
 @dataclass(frozen=True)
@@ -72,6 +72,6 @@ def _prefill(session: Session, survey_id: int) -> dict:
         "template_id": survey.template_id,
         "program": survey.program,
         "semester": survey.semester,
-        "school_year": survey.school_year if survey.status == DRAFT else None,
+        "school_year": survey.school_year if survey.status == SurveyStatus.DRAFT else None,
         "ues": list(ues.values()),
     }

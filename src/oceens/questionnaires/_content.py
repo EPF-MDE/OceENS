@@ -2,11 +2,9 @@ from dataclasses import dataclass
 
 from sqlmodel import Session, func, select
 
-from oceens.models import Module, Option, Program, Question, Respondent, Section, Survey, User
+from oceens.models import Module, Option, Program, Question, Respondent, Section, Survey, SurveyStatus, User
 from oceens.questionnaires._errors import QuestionnaireError
 from oceens.services.visualisation_data import bilingual_text
-
-_OPEN = 1
 
 
 @dataclass(frozen=True)
@@ -64,7 +62,7 @@ def show_questionnaire(session: Session, survey_id: int, email: str) -> Question
         module_attendance_question=next(
             (q for q in module_questions if q["question_type"] == "QCU_Attendance"), None
         ),
-        is_closed=survey.status != _OPEN,
+        is_closed=survey.status != SurveyStatus.OPEN,
         invited=respondent is not None,
         has_answered=respondent is not None and respondent.submission_date is not None,
     )

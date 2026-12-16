@@ -4,10 +4,20 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from oceens import llm_catalog
 from oceens.core.database import SessionDep
 from oceens.core.dependencies import templates
-from oceens.core.security import signed_in_user
+from oceens.core.auth import get_current_user
+from oceens.core.security import admin_only, json_refusal, redirect_home
 
-api_router = APIRouter(tags=["API"], prefix="/api")
-backend_router = APIRouter(tags=["Backend"], prefix="/backend")
+
+def _api_refusal(request: Request, signed_in: bool):
+    if request.method == "DELETE":
+        return json_refusal(request, signed_in)
+    return RedirectResponse(url="/", status_code=303)
+
+
+api_router = APIRouter(tags=["API"], prefix="/api", dependencies=[admin_only(_api_refusal)])
+backend_router = APIRouter(
+    tags=["Backend"], prefix="/backend", dependencies=[admin_only(redirect_home)]
+)
 
 _REFUSALS = {
     "unknown_prompt": "Prompt+introuvable.",
@@ -28,20 +38,13 @@ def _active_providers(session) -> list:
 @backend_router.get("/prompts", response_class=HTMLResponse)
 def backend_prompts(request: Request, session: SessionDep):
     """Page listant tous les prompts + les sondages qui les utilisent."""
-    user, roles = signed_in_user(request, session)
-    if not user:
-        return RedirectResponse(url="/")
-
-    if "admin" not in roles:
-        return RedirectResponse(url="/")
-
     prompts = llm_catalog.list_prompts(session)
 
     return templates.TemplateResponse(
         request=request,
         name="backend/prompts.html",
         context={
-            "user": user,
+            "user": get_current_user(request),
             "prompts": [item.prompt for item in prompts],
             "prompt_surveys": {item.prompt.prompt_id: item.surveys for item in prompts if item.surveys},
             "success": request.query_params.get("success"),
@@ -53,17 +56,10 @@ def backend_prompts(request: Request, session: SessionDep):
 @backend_router.get("/prompts/new", response_class=HTMLResponse)
 def backend_prompt_new(request: Request, session: SessionDep):
     """Affiche le formulaire de création d'un prompt (prompt=None)."""
-    user, roles = signed_in_user(request, session)
-    if not user:
-        return RedirectResponse(url="/")
-
-    if "admin" not in roles:
-        return RedirectResponse(url="/")
-
     return templates.TemplateResponse(
         request=request,
         name="backend/prompt_form.html",
-        context={"user": user, "prompt": None, "providers": _active_providers(session)},
+        context={"user": get_current_user(request), "prompt": None, "providers": _active_providers(session)},
     )
 
 
@@ -74,13 +70,6 @@ def backend_prompt_edit(request: Request, prompt_id: int, session: SessionDep):
     Un prompt référencé par des synthèses existantes est verrouillé : le
     modifier changerait le sens des synthèses déjà générées.
     """
-    user, roles = signed_in_user(request, session)
-    if not user:
-        return RedirectResponse(url="/")
-
-    if "admin" not in roles:
-        return RedirectResponse(url="/")
-
     try:
         prompt = llm_catalog.get_prompt(session, prompt_id)
     except llm_catalog.CatalogError as refusal:
@@ -89,7 +78,7 @@ def backend_prompt_edit(request: Request, prompt_id: int, session: SessionDep):
     return templates.TemplateResponse(
         request=request,
         name="backend/prompt_form.html",
-        context={"user": user, "prompt": prompt, "providers": _active_providers(session)},
+        context={"user": get_current_user(request), "prompt": prompt, "providers": _active_providers(session)},
     )
 
 
@@ -104,7 +93,6 @@ def _parse_provider_id(raw: Optional[str]) -> Optional[int]:
 
 @api_router.post("/prompts")
 def create_prompt(
-    request: Request,
     session: SessionDep,
     description: Optional[str] = Form(None),
     model: Optional[str] = Form(None),
@@ -112,13 +100,6 @@ def create_prompt(
     provider_id: Optional[str] = Form(None),
 ):
     """Crée un prompt depuis le formulaire, puis redirige vers la liste."""
-    user, roles = signed_in_user(request, session)
-    if not user:
-        return RedirectResponse(url="/", status_code=303)
-
-    if "admin" not in roles:
-        return RedirectResponse(url="/", status_code=303)
-
     try:
         llm_catalog.save_prompt(
             session,
@@ -138,7 +119,6 @@ def create_prompt(
 
 @api_router.put("/prompts/{prompt_id}")
 def update_prompt(
-    request: Request,
     prompt_id: int,
     session: SessionDep,
     description: Optional[str] = Form(None),
@@ -147,13 +127,6 @@ def update_prompt(
     provider_id: Optional[str] = Form(None),
 ):
     """Met à jour un prompt, sauf s'il est déjà référencé par une synthèse (409)."""
-    user, roles = signed_in_user(request, session)
-    if not user:
-        return RedirectResponse(url="/", status_code=303)
-
-    if "admin" not in roles:
-        return RedirectResponse(url="/", status_code=303)
-
     try:
         llm_catalog.save_prompt(
             session,
@@ -175,15 +148,8 @@ def update_prompt(
 
 
 @api_router.delete("/prompts/{prompt_id}")
-def delete_prompt(request: Request, prompt_id: int, session: SessionDep):
+def delete_prompt(prompt_id: int, session: SessionDep):
     """Supprime un prompt, sauf s'il est référencé par une synthèse (409)."""
-    user, roles = signed_in_user(request, session)
-    if not user:
-        return JSONResponse({"error": "Non authentifié."}, status_code=401)
-
-    if "admin" not in roles:
-        return JSONResponse({"error": "Accès refusé."}, status_code=403)
-
     try:
         llm_catalog.delete_prompt(session, prompt_id)
     except llm_catalog.CatalogError as refusal:

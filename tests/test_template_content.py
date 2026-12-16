@@ -82,8 +82,9 @@ def test_a_question_whose_section_is_gone_can_still_be_changed_and_deleted(sessi
     assert 5 not in saved(session, Question)
 
 
-def test_deleting_a_section_leaves_its_questions(session):
+def test_deleting_a_section_takes_its_questions(session):
     questions = saved(session, Question)
+    del questions[FREE]
     delete_section(session, FREE)
     assert set(saved(session, Section)) == {LOCKED, ANSWERED, ORPHAN}
     assert saved(session, Question) == questions

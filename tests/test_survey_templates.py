@@ -2,9 +2,10 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, SQLModel, create_engine, select, text
 
-from oceens.models import Option, Question, Section, Survey, Template
+from oceens.models import Answer, Option, Question, Section, Survey, Template
 from oceens.survey_templates import (
-    TemplateError, delete_template, duplicate_template, list_templates, save_template, toggle_template,
+    TemplateError, delete_question, delete_section, delete_template, duplicate_template, list_templates,
+    save_question, save_section, save_template, toggle_template,
 )
 
 USED, DRAFT, NAMELESS = 1, 2, 3
@@ -105,6 +106,55 @@ def test_deleting_a_template_takes_its_sections_and_questions(session):
     assert set(saved(session, Question)) == {1}
 
 
+def test_deleting_a_section_takes_its_questions_and_their_options(session):
+    templates, _, questions, _, surveys = everything(session)
+    delete_section(session, 2)
+    assert everything(session) == [
+        templates, {1: saved(session, Section)[1], 3: saved(session, Section)[3]}, {1: questions[1]}, {}, surveys,
+    ]
+
+
+def test_deleting_a_question_takes_its_options_only(session):
+    templates, sections, questions, _, surveys = everything(session)
+    session.add(Option(option_id=3, question_id=3, text_fr="Oui"))
+    session.commit()
+    delete_question(session, 2)
+    assert everything(session) == [
+        templates, sections, {1: questions[1], 3: questions[3]}, {3: {"question_id": 3, "text_fr": "Oui"}}, surveys,
+    ]
+
+
+@pytest.mark.parametrize("act", [
+    lambda session: delete_section(session, 2),
+    lambda session: delete_question(session, 3),
+])
+def test_what_was_answered_cannot_be_deleted(session, act):
+    session.add(Answer(answer_id=1, submission_id=1, question_id=3, value="9"))
+    session.commit()
+    before = everything(session)
+    with pytest.raises(TemplateError) as refusal:
+        act(session)
+    assert refusal.value.reason == "already_answered"
+    assert everything(session) == before
+    assert set(saved(session, Answer)) == {1}
+
+
+def test_a_question_left_by_an_old_deletion_can_be_edited_and_deleted_before_and_after_its_section_id_is_reused(session):
+    session.add_all([Question(question_id=4, section_id=4), Question(question_id=5, section_id=4)])
+    session.commit()
+
+    def edit(question_id):
+        save_question(session, question_type="NPS", language=None, text_fr="Neuve ?", text_en=None,
+                      is_optional=False, edited_id=question_id)
+
+    edit(4)
+    delete_question(session, 4)
+    assert save_section(session, name="Neuve", order=3, section_type=None, template_id=DRAFT) == 4
+    edit(5)
+    delete_question(session, 5)
+    assert set(saved(session, Question)) == {1, 2, 3}
+
+
 def test_a_template_used_by_a_survey_cannot_be_deleted(session):
     before = everything(session)
     with pytest.raises(TemplateError) as refusal:
@@ -153,6 +203,8 @@ def test_the_copy_of_an_active_template_without_name_is_inactive_and_named(sessi
     ("UPDATE", "templates", lambda session: save_template(session, "Autre", template_id=DRAFT)),
     ("DELETE", "templates", lambda session: delete_template(session, DRAFT)),
     ("UPDATE", "templates", lambda session: toggle_template(session, DRAFT)),
+    ("DELETE", "sections", lambda session: delete_section(session, 2)),
+    ("DELETE", "questions", lambda session: delete_question(session, 2)),
     ("INSERT", "options", lambda session: duplicate_template(session, DRAFT)),
 ])
 def test_a_write_that_fails_changes_nothing_and_leaves_the_session_usable(session, write, table, act):

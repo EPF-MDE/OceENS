@@ -25,6 +25,9 @@ HTML_CONTENT = """
 </html>
 """
 
+START_LIMIT_SECONDS = 30
+POLL_SECONDS = 0.05
+
 app = FastAPI()
 static_path = os.path.join(os.path.dirname(oceens.__file__), "static")
 
@@ -37,15 +40,19 @@ else:
 async def get_highcharts_page():
     return HTML_CONTENT
 
-def run_server():
-    uvicorn.run(app, host="127.0.0.1", port=8001, log_level="error")
-
 @pytest.fixture(scope="module")
 def server():
-    thread = threading.Thread(target=run_server, daemon=True)
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=8001, log_level="error"))
+    thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
-    time.sleep(2)
-    return thread
+    deadline = time.monotonic() + START_LIMIT_SECONDS
+    while not server.started:
+        assert thread.is_alive(), "The test server stopped before it answered"
+        assert time.monotonic() < deadline, f"No test server after {START_LIMIT_SECONDS} s"
+        thread.join(POLL_SECONDS)
+    yield
+    server.should_exit = True
+    thread.join(START_LIMIT_SECONDS)
 
 def test_highcharts_is_loaded_locally(server):
     with sync_playwright() as p:

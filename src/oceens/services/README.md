@@ -30,15 +30,16 @@ what this file gives them is the facts to derive it from.
 
 `POST /api/surveys/{survey_id}/generate-summaries`
 (`oceens.routers.summaries.generate_summaries`) does not call a model. It
-requires the survey to be closed (`status == 0`), sets `Survey.status = 2` to
-lock it, and inserts one `Summary` row per distinct (question, module, teacher)
-combination that has open-ended answers, each with `http_status = 0`. Then it
+requires the survey to be closed (`SurveyStatus.CLOSED`), sets `Survey.status` to
+`SurveyStatus.GENERATING` to lock it, and inserts one `Summary` row per distinct (question, module, teacher)
+combination that has open-ended answers, each with
+`http_status = SUMMARY_WAITING`. Then it
 returns. The number of rows is therefore a property of the survey's data, not of
 the request — and when the survey has no open-ended answers at all, the endpoint
 rolls the lock back and answers 409 instead of queueing anything.
 
 The `summaries` table *is* the queue. `http_status` carries both queue state and
-result: `0` pending, `200` done, anything else a failure kept for diagnosis.
+result: `0` (`SUMMARY_WAITING`) pending, `200` done, anything else a failure kept for diagnosis.
 
 ### How the daemon picks them up
 

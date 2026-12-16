@@ -3,9 +3,9 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import JSONResponse
 from oceens import survey_templates
 from oceens.core.database import SessionDep
-from oceens.core.security import signed_in_user
+from oceens.core.security import admin_only, json_refusal
 
-router = APIRouter(tags=["API"], prefix="/api")
+router = APIRouter(tags=["API"], prefix="/api", dependencies=[admin_only(json_refusal)])
 
 _REFUSALS = {
     "unknown_template": (404, "Template introuvable."),
@@ -22,7 +22,6 @@ def _refused(refusal: survey_templates.TemplateError, already_answered: str = ""
 
 @router.post("/sections")
 def create_section(
-    request: Request,
     session: SessionDep,
     template_id: int = Form(...),
     name: Optional[str] = Form(None),
@@ -30,13 +29,6 @@ def create_section(
     section_type: Optional[str] = Form(None),
 ):
     """Crée une section dans un template (qui doit être inactif)."""
-    user, roles = signed_in_user(request, session)
-    if not user:
-        return JSONResponse({"error": "Non authentifié."}, status_code=401)
-
-    if "admin" not in roles:
-        return JSONResponse({"error": "Accès refusé."}, status_code=403)
-
     try:
         section_id = survey_templates.save_section(
             session,
@@ -55,7 +47,6 @@ def create_section(
 
 @router.put("/sections/{section_id}")
 def update_section(
-    request: Request,
     section_id: int,
     session: SessionDep,
     name: Optional[str] = Form(None),
@@ -63,13 +54,6 @@ def update_section(
     section_type: Optional[str] = Form(None),
 ):
     """Met à jour une section (template parent devant être inactif)."""
-    user, roles = signed_in_user(request, session)
-    if not user:
-        return JSONResponse({"error": "Non authentifié."}, status_code=401)
-
-    if "admin" not in roles:
-        return JSONResponse({"error": "Accès refusé."}, status_code=403)
-
     try:
         survey_templates.save_section(
             session,
@@ -87,15 +71,8 @@ def update_section(
 
 
 @router.delete("/sections/{section_id}")
-def delete_section(request: Request, section_id: int, session: SessionDep):
+def delete_section(section_id: int, session: SessionDep):
     """Supprime une section, sauf si ses questions ont déjà des réponses (409)."""
-    user, roles = signed_in_user(request, session)
-    if not user:
-        return JSONResponse({"error": "Non authentifié."}, status_code=401)
-
-    if "admin" not in roles:
-        return JSONResponse({"error": "Accès refusé."}, status_code=403)
-
     try:
         survey_templates.delete_section(session, section_id)
     except survey_templates.TemplateError as refusal:
@@ -110,7 +87,6 @@ def delete_section(request: Request, section_id: int, session: SessionDep):
 
 @router.post("/questions")
 def create_question(
-    request: Request,
     session: SessionDep,
     section_id: int = Form(...),
     question_type: Optional[str] = Form(None),
@@ -120,13 +96,6 @@ def create_question(
     is_optional: int = Form(0),
 ):
     """Crée une question dans une section (template parent devant être inactif)."""
-    user, roles = signed_in_user(request, session)
-    if not user:
-        return JSONResponse({"error": "Non authentifié."}, status_code=401)
-
-    if "admin" not in roles:
-        return JSONResponse({"error": "Accès refusé."}, status_code=403)
-
     try:
         question_id = survey_templates.save_question(
             session,
@@ -147,7 +116,6 @@ def create_question(
 
 @router.put("/questions/{question_id}")
 def update_question(
-    request: Request,
     question_id: int,
     session: SessionDep,
     question_type: Optional[str] = Form(None),
@@ -157,13 +125,6 @@ def update_question(
     is_optional: int = Form(0),
 ):
     """Met à jour une question, sauf si elle a déjà des réponses (409)."""
-    user, roles = signed_in_user(request, session)
-    if not user:
-        return JSONResponse({"error": "Non authentifié."}, status_code=401)
-
-    if "admin" not in roles:
-        return JSONResponse({"error": "Accès refusé."}, status_code=403)
-
     try:
         survey_templates.save_question(
             session,
@@ -185,15 +146,8 @@ def update_question(
 
 
 @router.delete("/questions/{question_id}")
-def delete_question(request: Request, question_id: int, session: SessionDep):
+def delete_question(question_id: int, session: SessionDep):
     """Supprime une question, sauf si elle a déjà des réponses (409)."""
-    user, roles = signed_in_user(request, session)
-    if not user:
-        return JSONResponse({"error": "Non authentifié."}, status_code=401)
-
-    if "admin" not in roles:
-        return JSONResponse({"error": "Accès refusé."}, status_code=403)
-
     try:
         survey_templates.delete_question(session, question_id)
     except survey_templates.TemplateError as refusal:

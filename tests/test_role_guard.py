@@ -6,7 +6,6 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import Session, SQLModel, create_engine
 
-from oceens.core.auth import sign_in_settings
 from oceens.core.database import get_session
 from oceens.main import app
 from oceens.models import Program, Role, Summary, Survey, User
@@ -71,7 +70,7 @@ def client(engine):
 
 def sign_in(client, email):
     data = base64.b64encode(json.dumps({"user": {"email": email}}).encode())
-    signer = itsdangerous.TimestampSigner(sign_in_settings.secret_key)
+    signer = itsdangerous.TimestampSigner(app.state.sign_in_settings.secret_key)
     client.cookies.set("session", signer.sign(data).decode())
 
 

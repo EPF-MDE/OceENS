@@ -1,0 +1,60 @@
+{
+  "survey": [
+    "1",
+    "\"MAE5\"",
+    "\"2030-2031\"",
+    "0"
+  ],
+  "modules": [
+    "[\"Algèbre\", \"anna dupont\", \"Maths\", 0]",
+    "[\"Optique\", \"Zoé ROY, tom petit\", \"Physique\", 1]",
+    "[\"Anglais\", \"Max Morin\", \"Langues\", 0]"
+  ],
+  "submissions": [
+    "\"2025-01-06 10:30:00\"",
+    "\"2025-01-07 10:30:00\"",
+    "\"2025-01-08 10:30:00\"",
+    "\"2025-01-09 10:30:00\""
+  ],
+  "answers": [
+    "[0, 1, \"Dans l'ensemble, par rapport à votre expérience étudiante à l'EPF sur le campus de [CAMPUS], vous êtes :\", null, null, \"Très satisfait\", null]",
+    "[1, 1, \"Dans l'ensemble, par rapport à votre expérience étudiante à l'EPF sur le campus de [CAMPUS], vous êtes :\", null, null, null, null]",
+    "[2, 1, \"Dans l'ensemble, par rapport à votre expérience étudiante à l'EPF sur le campus de [CAMPUS], vous êtes :\", null, null, null, null]",
+    "[3, 1, \"Dans l'ensemble, par rapport à votre expérience étudiante à l'EPF sur le campus de [CAMPUS], vous êtes :\", null, null, \"Très satisfait\", null]",
+    "[1, 2, \"Votre insatisfaction est liée à un ou plusieurs des éléments suivants :\", null, null, \"La scolarité\", null]",
+    "[1, 3, \"Expliquez précisément en quoi vous n'êtes pas satisfait de votre expérience étudiante à l'EPF. N'hésitez pas à illustrer votre avis par des exemples et à proposer des pistes d'amélioration.\", null, null, null, \"Trop loin\"]",
+    "[0, 5, \"Expliquez précisément en quoi vous êtes satisfait de votre expérience étudiante à l'EPF. N'hésitez pas à illustrer votre avis par des exemples.\", null, null, null, \"Lumineux\"]",
+    "[3, 5, \"Expliquez précisément en quoi vous êtes satisfait de votre expérience étudiante à l'EPF. N'hésitez pas à illustrer votre avis par des exemples.\", null, null, null, \"Calme\"]",
+    "[0, 6, \"Dans l'ensemble, par rapport à votre expérience globale de la formation [FORMATION] sur le campus de [CAMPUS], vous êtes :\", null, null, \"Très satisfait\", null]",
+    "[1, 6, \"Dans l'ensemble, par rapport à votre expérience globale de la formation [FORMATION] sur le campus de [CAMPUS], vous êtes :\", null, null, \"Très satisfait\", null]",
+    "[2, 6, \"Dans l'ensemble, par rapport à votre expérience globale de la formation [FORMATION] sur le campus de [CAMPUS], vous êtes :\", null, null, \"Très satisfait\", null]",
+    "[3, 6, \"Dans l'ensemble, par rapport à votre expérience globale de la formation [FORMATION] sur le campus de [CAMPUS], vous êtes :\", null, null, \"Très satisfait\", null]",
+    "[0, 10, \"Expliquez précisément en quoi vous êtes satisfait de votre expérience étudiante à l'EPF. N'hésitez pas à illustrer votre avis par des exemples.\", null, null, null, \"Riche\"]",
+    "[0, 12, \"Dans l'ensemble, pour le module [MODULE] avec l'enseignant [ENSEIGNANT], en tenant compte de l'organisation, des ressources et de la pédagogie, vous êtes :\", \"Algèbre\", \"Anna Dupont\", \"Très satisfait\", null]",
+    "[1, 12, \"Dans l'ensemble, pour le module [MODULE] avec l'enseignant [ENSEIGNANT], en tenant compte de l'organisation, des ressources et de la pédagogie, vous êtes :\", \"Algèbre\", \"Anna Dupont\", \"Très satisfait\", null]",
+    "[2, 12, \"Dans l'ensemble, pour le module [MODULE] avec l'enseignant [ENSEIGNANT], en tenant compte de l'organisation, des ressources et de la pédagogie, vous êtes :\", \"Algèbre\", \"Anna Dupont\", null, null]",
+    "[3, 12, \"Dans l'ensemble, pour le module [MODULE] avec l'enseignant [ENSEIGNANT], en tenant compte de l'organisation, des ressources et de la pédagogie, vous êtes :\", \"Algèbre\", \"Anna Dupont\", \"Très satisfait\", null]",
+    "[2, 14, \"Expliquez précisément en quoi vous n'êtes pas satisfait du ou des points choisis ci-dessus. N'hésitez pas à illustrer votre avis par des exemples.\", \"Algèbre\", \"Anna Dupont\", null, \"Confus\"]",
+    "[0, 16, \"Expliquez précisément en quoi vous êtes satisfait par l'expérience de ce module avec cet enseignant(e). N'hésitez pas à illustrer votre avis par des exemples.\", \"Algèbre\", \"Anna Dupont\", null, \"Clair\"]",
+    "[0, 11, \"Avez-vous suivi ce module ?\", \"Algèbre\", \"Anna Dupont\", \"Oui\", null]",
+    "[1, 11, \"Avez-vous suivi ce module ?\", \"Algèbre\", \"Anna Dupont\", \"Non\", null]",
+    "[3, 11, \"Avez-vous suivi ce module ?\", \"Algèbre\", \"Anna Dupont\", \"Oui\", null]",
+    "[0, 12, \"Dans l'ensemble, pour le module [MODULE] avec l'enseignant [ENSEIGNANT], en tenant compte de l'organisation, des ressources et de la pédagogie, vous êtes :\", \"Optique\", \"Zoé Roy\", \"Très satisfait\", null]",
+    "[2, 12, \"Dans l'ensemble, pour le module [MODULE] avec l'enseignant [ENSEIGNANT], en tenant compte de l'organisation, des ressources et de la pédagogie, vous êtes :\", \"Optique\", \"Zoé Roy\", \"Très satisfait\", null]",
+    "[0, 16, \"Expliquez précisément en quoi vous êtes satisfait par l'expérience de ce module avec cet enseignant(e). N'hésitez pas à illustrer votre avis par des exemples.\", \"Optique\", \"Zoé Roy\", null, \"Vivant\"]",
+    "[2, 11, \"Avez-vous suivi ce module ?\", \"Optique\", \"Zoé Roy\", \"Oui\", null]",
+    "[2, 11, \"Avez-vous suivi ce module ?\", \"Optique\", \"Zoé Roy\", \"Oui\", null]",
+    "[1, 12, \"Dans l'ensemble, pour le module [MODULE] avec l'enseignant [ENSEIGNANT], en tenant compte de l'organisation, des ressources et de la pédagogie, vous êtes :\", \"Optique\", \"Tom Petit\", null, null]",
+    "[1, 14, \"Expliquez précisément en quoi vous n'êtes pas satisfait du ou des points choisis ci-dessus. N'hésitez pas à illustrer votre avis par des exemples.\", \"Optique\", \"Tom Petit\", null, \"Rapide\"]",
+    "[1, 11, \"Avez-vous suivi ce module ?\", \"Optique\", \"Tom Petit\", \"Oui\", null]",
+    "[0, 12, \"Dans l'ensemble, pour le module [MODULE] avec l'enseignant [ENSEIGNANT], en tenant compte de l'organisation, des ressources et de la pédagogie, vous êtes :\", \"Anglais\", \"Max Morin\", \"Très satisfait\", null]",
+    "[1, 12, \"Dans l'ensemble, pour le module [MODULE] avec l'enseignant [ENSEIGNANT], en tenant compte de l'organisation, des ressources et de la pédagogie, vous êtes :\", \"Anglais\", \"Max Morin\", \"Très satisfait\", null]",
+    "[2, 12, \"Dans l'ensemble, pour le module [MODULE] avec l'enseignant [ENSEIGNANT], en tenant compte de l'organisation, des ressources et de la pédagogie, vous êtes :\", \"Anglais\", \"Max Morin\", \"Très satisfait\", null]",
+    "[3, 12, \"Dans l'ensemble, pour le module [MODULE] avec l'enseignant [ENSEIGNANT], en tenant compte de l'organisation, des ressources et de la pédagogie, vous êtes :\", \"Anglais\", \"Max Morin\", \"Très satisfait\", null]",
+    "[1, 16, \"Expliquez précisément en quoi vous êtes satisfait par l'expérience de ce module avec cet enseignant(e). N'hésitez pas à illustrer votre avis par des exemples.\", \"Anglais\", \"Max Morin\", null, \"Utile\"]",
+    "[0, 11, \"Avez-vous suivi ce module ?\", \"Anglais\", \"Max Morin\", \"Oui\", null]",
+    "[1, 11, \"Avez-vous suivi ce module ?\", \"Anglais\", \"Max Morin\", \"Oui\", null]",
+    "[2, 11, \"Avez-vous suivi ce module ?\", \"Anglais\", \"Max Morin\", \"Oui\", null]",
+    "[3, 11, \"Avez-vous suivi ce module ?\", \"Anglais\", \"Max Morin\", \"Oui\", null]"
+  ]
+}

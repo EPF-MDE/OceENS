@@ -1,5 +1,6 @@
 from sqlmodel import Session, delete, select
 
+from oceens.core.roles import role_name
 from oceens.models import Answer, Module, Respondent, Role, Submission, Summary, Survey, User
 from oceens.surveys._survey import get_survey
 
@@ -28,7 +29,7 @@ def _delete_orphan_students(session: Session, user_ids: set[int]) -> None:
         if session.exec(select(Respondent.user_id).where(Respondent.user_id == user_id).limit(1)).first():
             continue
         roles = session.exec(select(Role.role).where(Role.user_id == user_id)).all()
-        if any(role.split(":", 1)[0] in _STAFF_ROLES for role in roles):
+        if any(role_name(role) in _STAFF_ROLES for role in roles):
             continue
 
         session.exec(delete(Role).where(Role.user_id == user_id))

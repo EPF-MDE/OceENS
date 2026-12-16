@@ -3,8 +3,11 @@ from oceens.llm._http import post
 from oceens.llm._metadata import build_metadata, parse_iso
 
 
-def ask(provider, model, prompt, session, timeout, seed, max_tokens):
-    options = {"seed": seed}
+SEED = 42
+
+
+def ask(provider, model, prompt, session, timeout, max_tokens):
+    options = {"seed": SEED}
     if max_tokens:
         options["num_predict"] = max_tokens
     payload = {

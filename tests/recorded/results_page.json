@@ -1,0 +1,175 @@
+{
+  "survey": {
+    "survey_id": 7,
+    "template_id": 3,
+    "program": "MECA",
+    "campus": "Montpellier",
+    "semester": "S1",
+    "school_year": "2026-2027",
+    "status": 0
+  },
+  "program": {
+    "code": "MECA",
+    "name": "Mécanique",
+    "campus": "Montpellier"
+  },
+  "respondents_count": 0,
+  "answers_count": 0,
+  "submissions_count": 3,
+  "sections": {
+    "Campus": {
+      "questions": {
+        "21": {
+          "text": "<text class=\"text_fr\">Le campus de Montpellier ?</text> <text class=\"text_en\">The Montpellier campus?</text>",
+          "question_type": "QCU_Satisfaction",
+          "question_submissions_count": 2,
+          "is_positive": [
+            "Très satisfait"
+          ],
+          "histo": {
+            "Très satisfait": 1,
+            "Insatisfait": 1
+          }
+        },
+        "22": {
+          "text": "<text class=\"text_fr\">Pourquoi ?</text> <text class=\"text_en\">Why?</text>",
+          "question_type": "Question_ouverte",
+          "question_submissions_count": 2,
+          "is_positive": [],
+          "histo": {
+            "Lumineux": 1,
+            "DÃ©gradÃ©": 1
+          },
+          "summary": {
+            "text": "Campus apprécié",
+            "metadata": "{}"
+          }
+        }
+      },
+      "satisfaction_count": 1,
+      "satisfaction_responses_count": 2,
+      "section_type": "C"
+    },
+    "Programme": {
+      "questions": {
+        "23": {
+          "text": "<text class=\"text_fr\">La formation Mécanique ?</text> <text class=\"text_en\">The Mécanique program?</text>",
+          "question_type": "QCU_Satisfaction",
+          "question_submissions_count": 1,
+          "is_positive": [
+            "Très satisfait"
+          ],
+          "histo": {
+            "Très satisfait": 1,
+            "Insatisfait": 0
+          }
+        }
+      },
+      "satisfaction_count": 1,
+      "satisfaction_responses_count": 1
+    },
+    "Recommandation": {
+      "section_type": "R",
+      "nps_response_count": 3,
+      "nps_promoter_count": 1,
+      "nps_passive_count": 1,
+      "nps_detractor_count": 1
+    },
+    "Modules": {
+      "section_type": "ME",
+      "modules": {
+        "Anglais": {
+          "ue": null,
+          "teachers": {
+            "Tom O'Neil": {
+              "questions": {
+                "27": {
+                  "text": "<text class=\"text_fr\">Un avis ?</text> <text class=\"text_en\">A view?</text>",
+                  "question_type": "Question_ouverte",
+                  "question_submissions_count": 1,
+                  "is_positive": [],
+                  "histo": {
+                    "Vivant": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        "Optique": {
+          "ue": "Physique",
+          "teachers": {
+            "Anna Dupont": {
+              "questions": {
+                "25": {
+                  "text": "<text class=\"text_fr\">Présent ?</text> <text class=\"text_en\">Present?</text>",
+                  "question_type": "QCU_Attendance",
+                  "question_submissions_count": 2,
+                  "is_positive": [],
+                  "histo": {
+                    "Oui": 1,
+                    "Non": 1
+                  }
+                },
+                "26": {
+                  "text": "<text class=\"text_fr\">Optique avec Anna Dupont ?</text> <text class=\"text_en\">Optique with Anna Dupont?</text>",
+                  "question_type": "QCU_Satisfaction",
+                  "question_submissions_count": 2,
+                  "is_positive": [
+                    "Très satisfait"
+                  ],
+                  "histo": {
+                    "Très satisfait": 1,
+                    "Insatisfait": 1
+                  }
+                },
+                "27": {
+                  "text": "<text class=\"text_fr\">Un avis ?</text> <text class=\"text_en\">A view?</text>",
+                  "question_type": "Question_ouverte",
+                  "question_submissions_count": 2,
+                  "is_positive": [],
+                  "histo": {
+                    "Clair": 1,
+                    "Rapide": 1
+                  },
+                  "summary": {
+                    "text": "Cours clair",
+                    "metadata": "{}"
+                  }
+                }
+              },
+              "attendance_count": 1,
+              "satisfaction_count": 1,
+              "satisfaction_responses_count": 2
+            },
+            "Zoé Roy": {
+              "questions": {
+                "26": {
+                  "text": "<text class=\"text_fr\">Optique avec Zoé Roy ?</text> <text class=\"text_en\">Optique with Zoé Roy?</text>",
+                  "question_type": "QCU_Satisfaction",
+                  "question_submissions_count": 1,
+                  "is_positive": [
+                    "Très satisfait"
+                  ],
+                  "histo": {
+                    "Très satisfait": 1,
+                    "Insatisfait": 0
+                  }
+                }
+              },
+              "satisfaction_count": 1,
+              "satisfaction_responses_count": 1
+            }
+          }
+        }
+      }
+    }
+  },
+  "recommendation": {
+    "score": 0.0,
+    "count": 3,
+    "promoters": 1,
+    "passives": 1,
+    "detractors": 1
+  }
+}

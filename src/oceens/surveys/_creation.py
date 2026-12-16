@@ -1,11 +1,10 @@
 import logging
 from dataclasses import dataclass
 
-from sqlmodel import Session, select
+from sqlmodel import Session, delete, select
 
-from oceens.models import Module, Respondent, Survey, User
+from oceens.models import Module, Respondent, Submission, Survey, SurveyStatus, User
 from oceens.surveys._errors import SurveyError
-from oceens.surveys._survey import CLOSED, DRAFT
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -46,7 +45,7 @@ def create_survey(session: Session, new: NewSurvey) -> CreatedSurvey:
             Survey.school_year == new.school_year,
         )
     ).first()
-    if equivalent is not None and equivalent.status != DRAFT:
+    if equivalent is not None and not _is_replaceable(session, equivalent):
         raise SurveyError("survey_exists")
 
     try:
@@ -56,7 +55,7 @@ def create_survey(session: Session, new: NewSurvey) -> CreatedSurvey:
                 program=new.program,
                 semester=new.semester,
                 school_year=new.school_year,
-                status=DRAFT if new.draft else CLOSED,
+                status=SurveyStatus.DRAFT if new.draft else SurveyStatus.CLOSED,
             )
             session.add(survey)
             if equivalent is not None:
@@ -80,11 +79,20 @@ def create_survey(session: Session, new: NewSurvey) -> CreatedSurvey:
                 for module in new.modules
             ])
             created = _invite(session, survey_id, new.students)
+            if equivalent is not None:
+                session.flush()
+                for model in (Module, Respondent):
+                    session.exec(delete(model).where(model.survey_id == equivalent.survey_id))
         session.commit()
     except Exception:
         session.rollback()
         raise
     return created
+
+
+def _is_replaceable(session: Session, survey: Survey) -> bool:
+    submissions = select(Submission.submission_id).where(Submission.survey_id == survey.survey_id).limit(1)
+    return survey.status == SurveyStatus.DRAFT and session.exec(submissions).first() is None
 
 
 def _invite(session: Session, survey_id: int, emails: list[str]) -> CreatedSurvey:
