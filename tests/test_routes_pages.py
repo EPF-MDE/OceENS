@@ -295,7 +295,7 @@ def module(number, name, one_teacher, teachers):
 
 @pytest.mark.parametrize("email, source, program, year, ues", [
     (PROGRAM_MANAGER, 1, "INFO", None, [
-        {"id": 1, "name": "Maths", "_open": True, "modules": [module(1, "Algo", True, [ERIC, ZOE])]},
+        {"id": 1, "name": "Maths", "_open": True, "modules": [module(1, "Algo", True, ["éric blanc", ZOE])]},
         {"id": 2, "name": "Sans UE", "_open": True, "modules": [module(2, "Web", False, [ZOE])]}]),
     (ADMIN, 3, "GEN", "2025-2026", [
         {"id": 1, "name": "Sans UE", "_open": True, "modules": [module(1, "Projet", False, [])]}]),
@@ -339,9 +339,9 @@ FORMATION = {"section_id": 1, "name": "Formation", "questions": [
     question(1, "Note ?", "Score?", "NPS", False, "Formation", [
         {"option_id": None, "text": str(n), "text_fr": str(n), "text_en": str(n),
          "value": str(n), "is_positive": None} for n in range(11)])]}
-ALGO = {"module_id": 1, "name": "Algo", "ue": "Maths", "teachers": [ERIC, ZOE], "one_teacher_in_list": True}
+ALGO = {"module_id": 1, "name": "Algo", "ue": "Maths", "teachers": ["éric blanc", ZOE], "one_teacher_in_list": True}
 WEB = {"module_id": 2, "name": "Web", "ue": None, "teachers": [ZOE], "one_teacher_in_list": False}
-CHIMIE = {"module_id": 4, "name": "Chimie", "ue": "Sciences", "teachers": [ANNA], "one_teacher_in_list": False}
+CHIMIE = {"module_id": 4, "name": "Chimie", "ue": "Sciences", "teachers": ["anna dupont"], "one_teacher_in_list": False}
 PROJET = {"module_id": 5, "name": "Projet", "ue": None, "teachers": [], "one_teacher_in_list": False}
 
 

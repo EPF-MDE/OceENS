@@ -69,7 +69,7 @@ def _scores_by_teacher(session: Session, programs: list[str]) -> dict[str, list[
 
     surveys_by_teacher: dict[str, list[dict]] = {}
     for teacher, survey, total, positives in rows:
-        surveys_by_teacher.setdefault(teacher, []).append(
+        surveys_by_teacher.setdefault(teacher.title(), []).append(
             {
                 "survey_id": survey.survey_id,
                 "program": survey.program,

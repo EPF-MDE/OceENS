@@ -4,7 +4,6 @@ import pytest
 from sqlmodel import Session, select
 
 from oceens.core.database import engine
-from oceens.core.teacher_names import normalise_stored_teacher_names
 from oceens.models import StatValue
 from oceens.services.visualisation_data import get_visualisation_context
 from tests.results_survey import RECORDED, SURVEY_ID, results_rows
@@ -17,7 +16,6 @@ def results():
         with Session(engine) as session:
             session.add_all(results_rows())
             session.commit()
-        normalise_stored_teacher_names(engine)
         yield
 
 

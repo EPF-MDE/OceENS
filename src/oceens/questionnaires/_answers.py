@@ -3,7 +3,6 @@ from datetime import datetime
 
 from sqlmodel import Session, select
 
-from oceens.core.teacher_names import stored_teacher_name
 from oceens.models import Answer, Option, Question, Respondent, Section, Submission, Survey, SurveyStatus, User
 from oceens.questionnaires._errors import QuestionnaireError
 
@@ -34,7 +33,7 @@ def submit_answers(session: Session, survey_id: int, email: str, answers: list[N
                     question_id=answer.question_id,
                     option_id=answer.option_id,
                     module_id=answer.module_id,
-                    teacher=stored_teacher_name(answer.teacher),
+                    teacher=answer.teacher,
                     value=(option.text_fr or option.text_en) if option else answer.value,
                 )
             )

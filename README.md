@@ -728,9 +728,9 @@ that parameter, so clicking a teacher's score opens their view directly.
 
 Surveys loaded by `oceens.survey_loader_from_xlsx` have no `QCU_Attendance` question:
 `oceens.services.visualisation_data` then uses `satisfaction_responses_count` as a fallback
-denominator for the teacher score. Teacher names are saved in one form,
-the title case of `stored_teacher_name` (`oceens.core.teacher_names`), so case variants
-(`"GADEMER Antoine"` and `"Gademer Antoine"`) are a single entry. Questions are sorted by `question_id` in the
+denominator for the teacher score. Teacher names are normalised with `.title()` both at
+import and at aggregation, merging case variants (`"GADEMER Antoine"` and
+`"Gademer Antoine"` = a single entry). Questions are sorted by `question_id` in the
 template, which puts the charts before the verbatims whatever the insertion order.
 
 ### Campus management scope

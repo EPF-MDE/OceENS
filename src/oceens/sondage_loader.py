@@ -3,8 +3,16 @@ from typing import Any, Dict, List, Optional
 
 from sqlmodel import Session, select
 
-from oceens.core.mojibake import clean_mojibake
 from oceens.models import Answer, Module, Option, Program, Question, Section, Submission, Survey
+
+
+def clean_mojibake(text: Any) -> str:
+    if not isinstance(text, str):
+        return str(text) if text is not None else ""
+    try:
+        return text.encode("latin-1").decode("utf-8")
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        return text
 
 
 @dataclass
